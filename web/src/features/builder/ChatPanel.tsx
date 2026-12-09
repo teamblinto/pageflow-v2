@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { api } from '@/api'
 import { keys, useAction, useModels } from '@/api/queries'
 import { ChatLog } from '@/chat/ChatLog'
-import { AiNotice, type AiProblem } from '@/chat/aiProblem'
+import { AiNotice, useRunProblem, type AiProblem } from '@/chat/aiProblem'
 import { Composer, ModelMenu, usableModel } from '@/chat/Composer'
 import { plural } from '@/lib/format'
 import { Button } from '@/ui/Button'
@@ -55,7 +55,8 @@ export function ChatPanel({ project, thread, revisions, block, busy, sending, vi
   const ideas = suggestions(project)
   const last = thread.data?.lastRun
   // A stopped change is finished with. A stopped first build leaves a page half written.
-  const halfBuilt = !busy && !block && last?.kind === 'build' && last.status === 'stopped' && (project.status !== 'ready' || !project.content) ? last : null
+  const cantContinue = useRunProblem(last) !== null
+  const halfBuilt = !busy && !cantContinue && last?.kind === 'build' && last.status === 'stopped' && (project.status !== 'ready' || !project.content) ? last : null
   return (
     <>
       <h2 className="sr-only">Chat</h2>

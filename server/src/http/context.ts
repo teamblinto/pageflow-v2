@@ -11,6 +11,8 @@ export interface Actor {
   userId: Id
   role: Role
   name: string
+  /** Set for AI tools: aborted once the run has ended, also when a member stopped it. */
+  signal?: AbortSignal
 }
 
 /** One request on the app host. Only sign-in and public forms need more than the actor. */
@@ -34,6 +36,14 @@ export interface AppEnv {
 export const ownerOnly = () => new ApiError('forbidden', 'Only the owner can do this.')
 export function assertOwner(actor: Actor): void {
   if (actor.role !== 'owner') throw ownerOnly()
+}
+
+/** For the last step of something that took a while: the run can be stopped and the member removed in the meantime. */
+export function assertStillActing(s: Pick<Core, 'users'>, actor: Actor): void {
+  if (actor.signal?.aborted) throw new ApiError('conflict', 'This was stopped, so nothing was done.')
+  const user = s.users.find(actor.userId)
+  // An approval can lower an owner's run to a member's rights, so fewer rights than the person has are fine.
+  if (!user || (actor.role === 'owner' && user.role !== 'owner')) throw new ApiError('forbidden', 'You no longer have access to this.')
 }
 
 export function createRequestContext(s: Core, c: Context<AppEnv>): RequestContext {

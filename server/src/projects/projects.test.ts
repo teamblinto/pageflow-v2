@@ -1,7 +1,7 @@
-import { ApiError, type PageCheck, type PageContent, type ProjectDraftPatch, type SlotValue } from '@pageflow/shared'
+import { ApiError, MAX, type PageCheck, type PageContent, type ProjectDraftPatch, type SlotValue } from '@pageflow/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { call } from '../../test/helpers'
-import { activeRun, addRun, addSubmission, addTemplate, audited, builtWith, draftWith, endRun, files, filled, IMAGE, kit, PDF, PIXEL, problem, publishRow, withSlots, type Kit } from '../library/testkit'
+import { activeRun, addRun, addSubmission, addTemplate, audited, builtWith, draftWith, endRun, files, filled, IMAGE, kit, ownVersion, PDF, PIXEL, problem, publishRow, withSlots, type Kit } from '../library/testkit'
 
 let t: Kit
 beforeEach(() => void (t = kit()))
@@ -12,9 +12,65 @@ const found = (id: string): PageCheck => ({ id, severity: 'error', message: 'Wid
 describe('setup', () => {
   it('starts with the given or the default prompt', async () => {
     expect(await call(t, t.member, 'projects.create', { prompt: ' A page ' })).toMatchObject({
-      name: 'Untitled project', status: 'draft', step: 'brief', brief: { prompt: 'A page', answers: [] }, rev: 0, draftRev: 1, buildThreadId: null,
+      name: 'A page', status: 'draft', step: 'brief', brief: { prompt: 'A page', answers: [] }, rev: 0, draftRev: 1, buildThreadId: null,
     })
-    expect((await call(t, t.member, 'projects.create', { prompt: '  ' })).brief.prompt).toBe('The default prompt.')
+    expect(await call(t, t.member, 'projects.create', { prompt: '  ' })).toMatchObject({ name: 'Untitled project', brief: { prompt: 'The default prompt.' } })
+  })
+
+  it.each([
+    ['A page for Dr. Novak’s clinic in Graz. It should feel calm.', 'A page for Dr. Novak’s clinic in Graz'],
+    ['\n # Summer sale!\nFor returning customers', 'Summer sale'],
+    ['Build a landing page for a family bakery that delivers sourdough bread, and more', 'Build a landing page for a family bakery that delivers'],
+    ['用一句话介绍我们的诊所。然后再说别的。', '用一句话介绍我们的诊所'],
+    ['😀'.repeat(40) + 'x', '😀'.repeat(30)],
+    [`a${'😀'.repeat(40)}`, `a${'😀'.repeat(29)}`],
+    ['See acme.com for the tone', 'See acme.com for the tone'],
+    ['...', 'Untitled project'],
+    ['The default prompt.', 'Untitled project'],
+  ])('names a project after its request: %s', async (prompt, name) => {
+    expect((await t.projects.create(t.member, { prompt })).name).toBe(name)
+  })
+
+  it('keeps the name up to date with the request until there is a client or a name', async () => {
+    let project = await t.projects.create(t.member, { prompt: '' })
+    const named = async (patch: ProjectDraftPatch) => (project = await t.projects.updateDraft(t.member, { projectId: project.id, rev: project.draftRev, patch })).name
+    expect(await named({ prompt: 'A bak' })).toBe('A bak')
+    expect(await named({ prompt: 'A bakery. Warm.' })).toBe('A bakery')
+    const response = addSubmission(t, 'Brightwell')
+    expect(await named({ submissionId: response.id })).toBe('Brightwell')
+    expect(await named({ prompt: 'A solar page' })).toBe('Brightwell')
+    expect(await named({ submissionId: null })).toBe('A solar page')
+    expect(await named({ name: 'Mine', submissionId: response.id })).toBe('Mine')
+    expect(await named({ prompt: 'Something else' })).toBe('Mine')
+  })
+
+  it('drops a response with the form it belongs to', async () => {
+    const [first, second] = [addSubmission(t, 'Brightwell'), addSubmission(t, 'Solène')]
+    let project = await t.projects.create(t.member, { prompt: 'A page' })
+    const update = async (patch: ProjectDraftPatch) => (project = await t.projects.updateDraft(t.member, { projectId: project.id, rev: project.draftRev, patch }))
+    const own = [{ id: 'fact', label: 'Fact', value: 'Written by hand' }]
+    await update({ answers: own })
+    expect((await update({ formId: first.formId })).brief.answers).toEqual(own)
+    await update({ submissionId: first.id })
+    expect((await update({ formId: first.formId, prompt: 'x' })).brief.submissionId).toBe(first.id)
+    expect(await update({ formId: second.formId })).toMatchObject({ name: 'x', clientName: null, brief: { formId: second.formId, submissionId: null, answers: [] } })
+    expect((await update({ submissionId: second.id })).name).toBe('Solène')
+    const both = await update({ formId: first.formId, submissionId: first.id })
+    expect(both).toMatchObject({ name: 'Brightwell', brief: { formId: first.formId, submissionId: first.id, answers: [{ value: 'Brightwell' }, { value: 'logo.png' }] } })
+  })
+
+  it('can save the longest response there can be', async () => {
+    const { id, formId } = addSubmission(t, 'Long')
+    const option = (n: number) => `${n} `.padEnd(MAX.option, 'x')
+    const options = Array.from({ length: MAX.options }, (_, n) => option(n))
+    const fields = Array.from({ length: MAX.questions }, (_, n) => ({ id: `q${n}`, type: 'checkboxes', label: 'l'.repeat(MAX.questionLabel), help: '', required: false, options }))
+    t.db.run('UPDATE form_versions SET schema = ? WHERE form_id = ?', JSON.stringify({ title: '', description: '', submitLabel: '', thanksMessage: '', fields }), formId)
+    t.db.run('UPDATE submissions SET answers = ? WHERE id = ?', JSON.stringify(Object.fromEntries(fields.map((f) => [f.id, options]))), id)
+    const project = await t.projects.create(t.member, { prompt: 'x' })
+    const chosen = await call(t, t.member, 'projects.updateDraft', { projectId: project.id, rev: project.draftRev, patch: { submissionId: id } })
+    expect(chosen.brief.answers).toHaveLength(MAX.questions)
+    const saved = await call(t, t.member, 'projects.updateDraft', { projectId: project.id, rev: chosen.draftRev, patch: { answers: chosen.brief.answers } })
+    expect(saved.brief).toEqual(chosen.brief)
   })
 
   it('copies a response into the brief and names the project after the client until someone names it', async () => {
@@ -96,10 +152,9 @@ describe('confirming a build', () => {
   })
 })
 
+const write = (projectId: string, rev: number, content: PageContent, runId: string | null = null) => () =>
+  t.projects.writeContent(t.member, { projectId, rev, content, summary: 'x', kind: runId ? 'request' : 'edit', runId })
 describe('writing content', () => {
-  const write = (projectId: string, rev: number, content: PageContent, runId: string | null = null) => () =>
-    t.projects.writeContent(t.member, { projectId, rev, content, summary: 'x', kind: runId ? 'request' : 'edit', runId })
-
   it('gives the page to the build while one runs, and only to that run', async () => {
     const { latest } = await addTemplate(t)
     const { id } = await draftWith(t, latest.id)
@@ -195,7 +250,7 @@ describe('writing content', () => {
 
   it('refuses text with thousands of nested tags instead of failing', async () => {
     const { id } = await builtWith(t, (await addTemplate(t)).latest.id)
-    expect(await problem(write(id, 1, slot('story.body', `${'<b><i>'.repeat(3300)}x`)))).toMatchObject({ code: 'invalid', message: 'The text on this page has too many tags inside each other.' })
+    expect(await problem(write(id, 1, slot('story.body', `${'<b><i>'.repeat(3300)}x`)))).toMatchObject({ code: 'invalid', message: 'Body has too much formatting.' })
   })
 
   it('notices when the stored template isn’t the one that was published', async () => {
@@ -269,7 +324,7 @@ describe('history and templates', () => {
   it('restores a revision together with the template it was made for', async () => {
     const template = await addTemplate(t)
     const { id } = await builtWith(t, template.latest.id)
-    const own = await t.templates.createProjectVersion(t.member, id, files(extraTitle))
+    const own = await ownVersion(t, id, files(extraTitle))
     const other = await addTemplate(t, 'Other', { ...files(), 'index.html': files()['index.html'].replace('hero.title', 'top.heading') })
     const moved = t.projects.changeTemplate(t.member, { projectId: id, versionId: other.latest.id, summary: 'Use Other', runId: null })
     expect(moved).toMatchObject({ rev: 3, templateName: 'Other', status: 'needs_attention' })
@@ -284,6 +339,12 @@ describe('history and templates', () => {
       [2, 'template', own.id],
       [1, 'build', template.latest.id],
     ])
+    expect((await t.projects.revisions(t.member, id))[1]?.summary).toBe('Restored “First build”')
+    await t.projects.restoreRevision(t.member, id, 4)
+    expect((await t.projects.revisions(t.member, id))[0]?.summary).toBe('Restored “First build”')
+    await t.projects.updateContent(t.member, { projectId: id, rev: 6, content: filled('Long'), summary: 'Changed many sections, '.repeat(10) })
+    await t.projects.restoreRevision(t.member, id, 7)
+    expect((await t.projects.revisions(t.member, id))[0]?.summary).toBe('Restored “Changed many sections, Changed many sections, Changed many…”')
     expect(t.projects.revision(id, 3)).toMatchObject({ content: moved.content, version: { id: other.latest.id } })
     expect(await problem(() => t.projects.restoreRevision(t.member, id, 9))).toMatchObject({ code: 'not_found', message: 'This version doesn’t exist.' })
   })
@@ -301,8 +362,31 @@ describe('history and templates', () => {
   it('drops text that would break the new template', async () => {
     const { id } = await builtWith(t, (await addTemplate(t)).latest.id, withSlots(filled(), { 'story.body': 'See <a href="https://x.example">this</a>' }))
     const linked = files()['index.html'].replace(/<p (data-pf-rich="story.body".*?)<\/p>/, '<a href="#top"><span $1</span></a>')
-    const version = await t.templates.createProjectVersion(t.member, id, { ...files(), 'index.html': linked })
+    const version = await ownVersion(t, id, { ...files(), 'index.html': linked })
     expect(await t.projects.get(t.member, id)).toMatchObject({ rev: 2, content: { slots: { 'story.body': version.sample.slots['story.body'], 'story.more': 'Our history' } } })
+  })
+
+  it('finds what doesn’t fit on a large page at once, in a list too', async () => {
+    const places = Array.from({ length: 240 }, (_, n) => `<a href="#top"><span data-pf-rich="big.s${n}">Sample ${n}</span><b>Locked</b></a>${'<p class="filler">Some locked text</p>'.repeat(60)}`)
+    const list = '<div data-pf-list="big.list"><a href="#top"><span data-pf-rich="text">One</span><b>Locked</b></a></div>'
+    const large = files(places.join('') + list)
+    const link = 'See <a href="https://x.example">this</a>'
+    const values = Object.fromEntries(places.map((_, n) => [`big.s${n}`, n % 2 ? link : 'Fine, <b>really</b>']))
+    const items = [{ text: 'Fine' }, { text: link }]
+    const { latest } = await addTemplate(t, 'Large', large)
+    const { id } = await builtWith(t, latest.id, withSlots(latest.sample, { 'big.s0': 'Mine' }))
+    const start = performance.now()
+    const refused = await problem(write(id, 1, withSlots(latest.sample, { 'big.s3': link, 'big.list': items, 'big.s4': 'Fine, <b>really</b>' })))
+    expect(Object.keys(refused.fields)).toEqual(['big.s3', 'big.list'])
+
+    // The same text in places that allow links, moved to a template that doesn't.
+    const open = { ...large, 'index.html': large['index.html'].replace(/<a href="#top">(<span data-pf-rich="(?:big\.s\d+|text)">.*?<\/b>)<\/a>/g, '<div>$1</div>') }
+    const other = await addTemplate(t, 'Open', open)
+    const from = await builtWith(t, other.latest.id, withSlots(other.latest.sample, { ...values, 'big.list': items }))
+    const { content } = t.projects.changeTemplate(t.member, { projectId: from.id, versionId: latest.id, summary: 'x', runId: null })
+    expect([0, 1, 2, 239].map((n) => content?.slots[`big.s${n}`])).toEqual(['Fine, <b>really</b>', 'Sample 1', 'Fine, <b>really</b>', 'Sample 239'])
+    expect(content?.slots['big.list']).toEqual([{ text: 'One' }])
+    expect(performance.now() - start).toBeLessThan(8000)
   })
 
   it('marks revisions that were published and shows what is live', async () => {
@@ -317,7 +401,7 @@ describe('history and templates', () => {
 describe('copying', () => {
   it('copies the page with its own history, chat and template version, but never the link', async () => {
     const { id, buildThreadId } = await builtWith(t, (await addTemplate(t)).latest.id)
-    const own = await t.templates.createProjectVersion(t.member, id, files(extraTitle))
+    const own = await ownVersion(t, id, files(extraTitle))
     publishRow(t, id, 2)
     const copy = await call(t, t.owner, 'projects.duplicate', id)
     expect(copy).toMatchObject({ name: 'Brightwell (copy)', rev: 1, publication: null, updatedBy: t.owner.userId, templateVersion: { projectId: copy.id, files: own.files } })
@@ -378,13 +462,43 @@ describe('deleting', () => {
   it('is purged with everything that belongs to it', async () => {
     const template = await addTemplate(t)
     const { id } = await builtWith(t, template.latest.id)
-    await t.templates.createProjectVersion(t.member, id, files(extraTitle))
+    await ownVersion(t, id, files(extraTitle))
     publishRow(t, id, 2)
     expect(await problem(() => t.projects.purge(t.owner, id))).toMatchObject({ code: 'not_found' })
     await t.projects.remove(t.member, id)
     expect(await problem(() => t.projects.purge(t.member, id))).toMatchObject({ code: 'forbidden' })
+    const usage = await t.ai.usage(t.owner)
+    expect(usage.find((u) => u.userId === t.member.userId)?.runs).toBe(1)
     t.projects.purge(t.owner, id)
     for (const table of ['projects', 'project_revisions', 'publications', 'page_links', 'threads', 'runs']) expect(t.db.all(`SELECT 1 FROM ${table}`), table).toEqual([])
+    expect(await t.ai.usage(t.owner)).toEqual(usage)
     expect(t.db.all('SELECT id FROM template_versions').map((v) => (v as { id: string }).id)).toEqual([template.latest.id])
   })
+})
+
+it('tells the lists of responses and templates when a project starts or stops using one', async () => {
+  const template = await addTemplate(t)
+  const other = await addTemplate(t, 'Other')
+  const response = addSubmission(t, 'Brightwell')
+  let project = await t.projects.create(t.member, { prompt: 'x' })
+  const topics = new Set<string>()
+  t.bus.on((e) => void (e.kind === 'change' && topics.add(e.topic)))
+  const announced = async (work: () => unknown) => {
+    topics.clear()
+    await work()
+    return ['submissions', 'templates', 'projects'].filter((topic) => topics.has(topic))
+  }
+  const update = (patch: ProjectDraftPatch) => async () => (project = await t.projects.updateDraft(t.member, { projectId: project.id, rev: project.draftRev, patch }))
+  const all = ['submissions', 'templates', 'projects']
+  expect(await announced(update({ prompt: 'y' }))).toEqual(['projects'])
+  expect(await announced(update({ submissionId: response.id }))).toEqual(['submissions', 'projects'])
+  expect(await announced(update({ templateVersionId: template.latest.id }))).toEqual(['templates', 'projects'])
+  expect(await announced(() => t.projects.duplicate(t.member, project.id))).toEqual(all)
+  expect(await announced(() => t.projects.changeTemplate(t.member, { projectId: project.id, versionId: other.latest.id, summary: '', runId: null }))).toEqual(['templates', 'projects'])
+  expect(await announced(() => t.projects.remove(t.member, project.id))).toEqual(all)
+  expect(await announced(() => t.projects.restore(t.member, project.id))).toEqual(all)
+  await t.projects.remove(t.member, project.id)
+  expect(await announced(() => t.projects.purge(null, project.id))).toEqual(all)
+  expect(await announced(() => t.templates.updateDetails(t.member, template.id, { name: 'Plainer' }))).toEqual(['templates', 'projects'])
+  expect(await announced(() => t.templates.updateDetails(t.member, template.id, { description: 'Calm' }))).toEqual(['templates'])
 })

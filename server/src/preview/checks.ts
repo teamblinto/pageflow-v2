@@ -1,15 +1,19 @@
 import { ApiError, isImage, isList, renderPage, type PageCheck, type PageContent, type SlotManifest, type SlotValue, type TemplateFiles } from '@pageflow/shared'
 import { MAX_RENDER_MEDIA, RENDER_MEDIA } from '../renderer'
 import type { RenderInput, RenderResult, Services } from '../services'
+import { nestingChecked } from '../templates/fit'
 import { errorText } from '../util'
-import { mediaIn, nestingChecked } from './pages'
+import { mediaIn } from './pages'
 
 /** The page with every file it may load, ready for the renderer. Missing files stay out, and show up as broken images. */
 export async function renderInput(s: Services, files: TemplateFiles, content: PageContent): Promise<Pick<RenderInput, 'html' | 'media'>> {
-  const html = nestingChecked(() => renderPage(files, content, RENDER_MEDIA))
+  const { html, names } = nestingChecked(() => {
+    const html = renderPage(files, content, RENDER_MEDIA)
+    return { html, names: mediaIn(html, RENDER_MEDIA) }
+  })
   const media: RenderInput['media'] = []
   let bytes = 0
-  for (const name of mediaIn(html, RENDER_MEDIA)) {
+  for (const name of names) {
     const file = s.media.find(name)
     if (!file?.mime.startsWith('image/')) continue
     bytes += file.bytes

@@ -14,9 +14,9 @@
 | D | Previews, renderer, page checks, publishing, share links | 2 | done |
 | E | AI runtime: queue, streaming, Claude, Codex, sign-in, egress | 2 | done |
 | F | HTTP and WebSocket client, web changes for the contract | 2 | done |
-| 4 | Build and chat profiles: prompts, tools, confirmations | C, D, E | in progress |
-| 5 | Integration: real client, setup, command line, seeds, Compose, backup, README | all | in progress |
-| 6 | Fresh review of security, correctness and UX; fixes with regression tests | 5 | |
+| 4 | Build and chat profiles: prompts, tools, confirmations | C, D, E | done |
+| 5 | Integration: real client, setup, command line, seeds, Compose, backup, README | all | done |
+| 6 | Fresh review of security, correctness and UX; fixes with regression tests | 5 | done |
 | 7 | Real Claude build and refinement with the owner's subscription | 6 | |
 
 ## Ownership

@@ -8,16 +8,10 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 /** One line without characters that can make it read as something else. */
 export const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim()
 export const shorten = (text: string, max: number) => (oneLine(text).length > max ? `${oneLine(text).slice(0, max - 1).trimEnd()}…` : oneLine(text))
-/** For questions: says how much isn't shown. */
+/** Says how much isn't shown. Not for questions, which show everything. */
 export function clip(text: string, max: number): string {
   const line = oneLine(text)
   return line.length > max ? `${line.slice(0, max).trimEnd()}… (${line.length} characters)` : line
-}
-const MAX_ROWS = 30
-/** What a question lists. The page needs every label to be different. */
-export function rows(details: { label: string; value: string }[]): { label: string; value: string }[] {
-  const shown = details.slice(0, MAX_ROWS).map((d) => ({ label: clip(d.label, 120), value: clip(d.value, 600) || '(empty)' }))
-  return details.length > MAX_ROWS ? [...shown, { label: 'And', value: plural(details.length - MAX_ROWS, 'more change') }] : shown
 }
 export const day = (iso: string) => iso.slice(0, 10)
 

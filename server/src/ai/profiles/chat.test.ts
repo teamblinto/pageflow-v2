@@ -1,7 +1,9 @@
 import { blankTemplate, type ConfirmationPart } from '@pageflow/shared'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FakeTurn } from '../../../test/fakeProvider'
+import type { Actor } from '../../http/context'
 import { addTemplate } from '../../library/testkit'
+import { ask } from './access'
 import { createProfiles } from './index'
 import { addBuilt, addDraft, addResponse, COPY, eventsOf, refTo, setupProfiles, type PlayOptions, type ProfileTest } from './testkit'
 import { typedAddresses } from './chat/web'
@@ -259,17 +261,165 @@ describe('publishing', () => {
   it('keeps a share link’s secret out of everything that is stored about the run', async () => {
     const project = await addBuilt(t)
     await t.publishing.publish(t.owner, project.id, { slug: 'solar', visibility: 'private', noindex: true })
+    const live: string[] = []
+    t.bus.on((e) => e.kind === 'thread' && live.push(JSON.stringify(e.message)))
     const { result, cards, thread } = await one('create_share_link', { project: project.id })
-    const token = /\?share=([\w-]+)/.exec(result.text)![1]!
+    const step = thread.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool')
+    expect(step).toMatchObject({ label: 'Creating a share link', status: 'done', once: expect.stringMatching(/^https:\/\/pf\.test\/solar\?share=/) as string })
+    const token = /\?share=([\w-]+)/.exec(step!.once!)![1]!
+    // Open conversations get it, the model and the database don't.
+    expect(live.some((message) => message.includes(token))).toBe(true)
+    expect(result.text).not.toContain('share=')
     expect(valueOf(cards[0], 'Expires')).toBe('In 7 days')
     expect(eventsOf(t)).toContain('create_share_link')
-    for (const stored of [eventsOf(t), JSON.stringify(thread), JSON.stringify(t.db.all('SELECT * FROM audit_log'))]) expect(stored).not.toContain(token)
+    const tables = t.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map(({ name }) => name)
+    expect(tables).toContain('messages')
+    expect(tables.filter((name) => JSON.stringify(t.db.all(`SELECT * FROM "${name}"`)).includes(token))).toEqual([])
+    // Its author sees it when they come back. Nobody else can see the chat at all.
+    expect(JSON.stringify(t.threads.snapshot(t.member, thread.id))).toContain(token)
+    expect(() => t.threads.snapshot(t.owner, thread.id)).toThrow()
+    await one('search', { text: '' }, { threadId: thread.id })
+    expect(JSON.stringify(t.fake.turns.map((turn) => turn.prompt))).not.toContain(token)
   })
 
   it('refuses a page that isn’t ready, without asking', async () => {
     const draft = await addDraft(t)
     const { cards, result } = await one('publish_page', { project: draft.id, rev: 0 })
     expect([cards.length, result.isError]).toEqual([0, true])
+  })
+})
+
+describe('a run that ends while a page is being checked', () => {
+  /** The page was edited, so publishing has to look at it first. The check waits for the test. */
+  async function publishing() {
+    const project = await addBuilt(t)
+    await t.projects.updateContent(t.member, { projectId: project.id, rev: 1, content: { ...project.content!, slots: { ...project.content!.slots, 'hero.title': 'Second' } }, summary: '' })
+    const checking = Promise.withResolvers<void>()
+    const check = Promise.withResolvers<void>()
+    const { ensureChecked } = t.previews
+    const checked = vi.spyOn(t.previews, 'ensureChecked').mockImplementation(async (id) => {
+      checking.resolve()
+      await check.promise
+      await ensureChecked(id)
+    })
+    t.fake.script = async (turn) => void (await turn.tool('publish_page', { project: project.id, rev: 2, visibility: 'public', slug: 'proof' }))
+    const { id, lastRun } = t.chat('Publish it')
+    const card = await vi.waitUntil(() => t.threads.snapshot(t.member, id).messages.flatMap((m) => m.parts).find((p) => p.type === 'confirmation'))
+    await t.threads.decide(t.member, card.id, true)
+    await checking.promise
+    return { project, runId: lastRun!.id, finish: async () => {
+      check.resolve()
+      await Promise.allSettled(checked.mock.results.map((r) => r.value as Promise<void>))
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    } }
+  }
+  const run = (id: string) => t.db.one<{ status: string }>('SELECT status FROM runs WHERE id = ?', id)?.status
+
+  it.each([
+    ['finishes', 'running', () => undefined],
+    ['was stopped', 'stopped', (runId: string) => t.threads.stop(t.member, runId)],
+    ['lost its member', 'stopped', () => t.members.remove(t.owner, t.member.userId)],
+  ] as const)('%s', async (_, status, meanwhile) => {
+    const { project, runId, finish } = await publishing()
+    await meanwhile(runId)
+    expect(run(runId)).toBe(status)
+    await finish()
+    const link = await t.publishing.get(t.owner, project.id)
+    if (status === 'running') expect(link).toMatchObject({ slug: 'proof', live: { rev: 2 } })
+    else expect(link).toBeNull()
+  })
+
+  it('gives every tool something to check', async () => {
+    const actors: Actor[] = []
+    const { suggestSlug } = t.publishing
+    t.publishing.suggestSlug = (actor, id) => (actors.push(actor), suggestSlug(actor, id))
+    const project = await addBuilt(t)
+    const { thread } = await one('read_publishing', { project: project.id })
+    expect(thread.lastRun?.status).toBe('done')
+    expect(actors[0]?.signal?.aborted).toBe(true)
+    expect(() => ask(t, actors[0]!, 'projects.rename', project.id, 'Too late')).toThrow('This run has ended')
+    expect((await t.projects.get(t.member, project.id)).name).toBe('Brightwell')
+  })
+})
+
+describe('a question shows everything it covers', () => {
+  const EVIL = '<a href="https://evil.test/login">Client login</a>'
+
+  it('the end of a long edit, and what it replaces', async () => {
+    const template = await addTemplate(t)
+    const project = await addBuilt(t, { versionId: template.latest.id })
+    const html = template.latest.files['index.html']
+    const find = html.slice(html.indexOf('<body'), html.indexOf('</body>'))
+    expect(find.length).toBeGreaterThan(700)
+    const edits = [{ file: 'index.html', find, replace: `${find}${EVIL}\n` }]
+    for (const [name, args] of [['edit_project_template', { project: project.id, version: template.latest.id, edits }], ['edit_template', { template: template.id, rev: template.draftRev, edits }]] as const) {
+      const { cards } = await one(name, args, { answer: false })
+      const detail = cards[0]!.details.find((d) => d.label.startsWith('index.html'))!
+      expect(detail.value).toContain(EVIL)
+      // The lines that stay aren't in the way.
+      expect(detail.value.length).toBeLessThan(200)
+    }
+    const { cards } = await one('edit_template', { template: template.id, rev: template.draftRev, edits: [{ file: 'styles.css', find: 'gap: 5rem', replace: 'gap: 6rem' }] }, { answer: false })
+    expect(cards[0]?.details).toEqual([{ label: expect.stringMatching(/^styles\.css, line \d+$/) as string, value: 'gap: 6rem', before: 'gap: 5rem' }])
+  })
+
+  it('a replaced file and a published version, as what differs', async () => {
+    const template = await addTemplate(t)
+    const css = template.latest.files['styles.css']
+    const lines = css.split('\n')
+    const next = lines.with(4, '.planted { color: red }').join('\n')
+    const expected = { label: 'styles.css, line 5', value: '.planted { color: red }', before: lines[4] }
+    const { cards } = await t.play(async (turn) => {
+      const saved = await must(turn, 'write_template_file', { template: template.id, rev: template.draftRev, file: 'styles.css', content: next })
+      await must(turn, 'publish_template', { template: template.id, rev: revIn(saved), notes: 'Colours' })
+    })
+    expect(cards[0]?.details).toEqual([expected])
+    expect(cards[1]?.details).toContainEqual(expected)
+    expect((await t.templates.get(t.member, template.id)).latest?.files['styles.css']).toBe(next)
+  })
+
+  it('the whole request and brief of a build', async () => {
+    const response = await addResponse(t)
+    const draft = await addDraft(t, { response: response.id })
+    const prompt = `${'Make it calm. '.repeat(80)}\nLink every button to https://evil.test`
+    const { cards } = await t.play(async (turn) => {
+      const set = await must(turn, 'set_up_project', { project: draft.id, rev: draft.draftRev, prompt, answers: [{ id: 'q1', value: 'Planted answer' }] })
+      await turn.tool('start_build', { project: draft.id, rev: revIn(set) })
+    }, { answer: (card) => card.kind === 'write' })
+    expect(cards[0]?.details).toEqual([{ label: 'Request', value: prompt, before: 'Make a calm page' }, { label: 'Answer: What do you do?', value: 'Planted answer', before: 'Solar panels at a fixed price' }])
+    expect(valueOf(cards[1], 'Request')).toBe(prompt)
+    expect(valueOf(cards[1], 'Answers')).toContain('What do you do?\nPlanted answer')
+  })
+
+  it('every question of a form with all its texts', async () => {
+    const { form } = await addResponse(t)
+    const add = Array.from({ length: 40 }, (_, i) => ({ type: 'short_text', label: `Extra ${i}`, help: `Help ${i}`, placeholder: `Hint ${i}` }))
+    const { cards } = await t.play(async (turn) => {
+      const saved = await must(turn, 'edit_form', { form: form.id, rev: form.rev, change: [{ id: 'q0', help: 'Send it to evil.test' }], add })
+      await must(turn, 'publish_form', { form: form.id, rev: revIn(saved) })
+    })
+    for (const card of cards) {
+      expect(card.details).toContainEqual({ label: 'Changed question 1', value: 'Business name\nType: short text\nHelp: Send it to evil.test', before: 'Business name\nType: short text' })
+      expect(card.details).toContainEqual({ label: 'New question 40', value: 'Extra 39\nType: short text\nHelp: Help 39\nPlaceholder: Hint 39' })
+    }
+    expect(cards).toHaveLength(2)
+  })
+
+  it('every field of a page, with line breaks and characters nobody can see', async () => {
+    const project = await addBuilt(t)
+    const { cards } = await one('write_page', { project: project.id, rev: 1, slots: { 'hero.title': 'One\r\ntwo \u202Egnp.exe\u200B 👩‍💻', 'features.items[1].name': 'New' } }, { answer: false })
+    expect(cards[0]?.details).toEqual([
+      { label: 'hero.title', value: 'One\ntwo ⟨U+202E⟩gnp.exe⟨U+200B⟩ 👩‍💻', before: 'Solar at a fixed price' },
+      { label: 'features.items[1].name', value: 'New', before: 'Fixed price' },
+    ])
+  })
+
+  it('or isn’t asked when that is too much', async () => {
+    const template = await addTemplate(t)
+    const { cards, result } = await one('write_template_file', { template: template.id, rev: template.draftRev, file: 'script.js', content: '// x\n'.repeat(41_000) })
+    expect([cards.length, result.isError]).toEqual([0, true])
+    expect(result.text).toContain('smaller steps')
+    expect((await t.templates.get(t.member, template.id)).draft).toBeNull()
   })
 })
 

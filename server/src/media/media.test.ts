@@ -3,22 +3,20 @@ import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import type { Answers, FileAnswer, FormField } from '@pageflow/shared'
 import sharp from 'sharp'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP, call, PRIVATE, PUBLIC, request, setup, type TestContext } from '../../test/helpers'
-import { cleanFileName, cleanUploads } from '../forms/uploads'
+import { addUpload, cleanFileName, cleanUploads } from '../forms/uploads'
 import type { Actor } from '../http/context'
-import type { Services } from '../services'
-import { isoIn, nowIso, sha256 } from '../util'
+import { isoIn, newId, nowIso, sha256 } from '../util'
 import { cleanMedia } from './store'
 
-const workspace = { get: () => ({ name: 'Acme' }) } as unknown as Services['workspace']
 const DAYS = 86_400_000
 const picture = (color: string, width = 60, height = 40) => sharp({ create: { width, height, channels: 3, background: color } })
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n')
 
 let t: TestContext
 beforeEach(() => {
-  t = setup({ env: { NODE_ENV: 'test', PAGEFLOW_RATE_LIMIT_SCALE: '1000' }, replace: { workspace } })
+  t = setup({ env: { NODE_ENV: 'test', PAGEFLOW_RATE_LIMIT_SCALE: '1000' } })
 })
 afterEach(() => t.cleanup())
 
@@ -46,7 +44,7 @@ async function upload(form: Open, data: Uint8Array, name = 'logo.png'): Promise<
   expect(res.status).toBe(200)
   return (await res.json()) as FileAnswer
 }
-const submit = (form: Open, answers: Answers) => call(t, null, 'publicForms.submit', { publicId: form.publicId, versionId: form.live!.id, answers, trap: '' })
+const submit = (form: Open, answers: Answers, key = newId('key')) => call(t, null, 'publicForms.submit', { publicId: form.publicId, versionId: form.live!.id, key, answers, trap: '' })
 const nameIn = (url: string) => url.replace(/^\/media\/|#.*$/g, '')
 
 describe('storing', () => {
@@ -209,16 +207,54 @@ describe('uploading', () => {
   })
 
   it('limits visitors by address and each form by what is waiting', async () => {
-    const strict = setup({ replace: { workspace } })
+    const strict = setup()
     const form = await openForm(strict)
     const path = `/api/upload/form/${form.publicId}`
     const codes = []
-    for (let i = 0; i < 31; i++) codes.push((await post(path, Buffer.from('x'), { on: strict })).status)
+    // One IPv6 network counts as one address.
+    for (let i = 0; i < 31; i++) codes.push((await post(path, Buffer.from('x'), { on: strict, ip: `2001:db8:1:2::${i}` })).status)
     expect(codes.slice(29)).toEqual([422, 429])
     const { name } = await strict.media.save({ data: PDF, source: 'form', userId: null, pdf: true })
     for (let i = 0; i < 500; i++) strict.db.insert('form_uploads', { id: `up_${i}`, form_id: form.id, submission_id: null, media_name: name, file_name: 'a.pdf', created_at: nowIso() })
     expect(await codeOf(await post(path, PDF, { on: strict, ip: '10.0.0.6' }))).toBe('rate_limited')
     await strict.cleanup()
+  })
+
+  it.each([['small', PDF, 100], ['large', Buffer.concat([PDF, Buffer.alloc(5 * 1024 * 1024 - PDF.length)]), 30]])('leaves room for others when one network keeps adding %s files', async (_size, data, daily) => {
+    const strict = setup()
+    const form = await openForm(strict)
+    const add = (i: number) => addUpload(strict, form.publicId, { name: 'a.pdf', data, ip: `2001:db8:1:2::${i}` })
+    for (let i = 0; i < daily; i++) await add(i)
+    for (let i = 0; i < 5; i++) await expect(add(i)).rejects.toEqual(refused('rate_limited', /your network today/))
+    expect(strict.db.one('SELECT count(*) AS n FROM form_uploads')).toEqual({ n: daily })
+    expect((await post(`/api/upload/form/${form.publicId}`, PDF, { on: strict, ip: '2001:db8:1:3::1' })).status).toBe(200)
+    await strict.cleanup()
+  })
+
+  it('counts what an image takes on disk, not only what was sent', async () => {
+    const strict = setup()
+    const form = await openForm(strict)
+    const { name } = await strict.media.save({ data: PDF, source: 'form', userId: null, pdf: true })
+    vi.spyOn(strict.media, 'save').mockResolvedValue({ name, url: '', mime: 'image/jpeg', bytes: 50 * 1024 * 1024, width: 1, height: 1 })
+    const add = () => addUpload(strict, form.publicId, { name: 'a.jpg', data: Buffer.alloc(1000), ip: '10.0.0.5' })
+    for (let i = 0; i < 3; i++) await add()
+    await expect(add()).rejects.toEqual(refused('rate_limited', /your network today/))
+    await strict.cleanup()
+  })
+
+  it('doesn’t let visitors’ images hold up members, and asks visitors to wait when there are too many', async () => {
+    const noise = sharp({ create: { width: 700, height: 700, channels: 3, background: 'red', noise: { type: 'gaussian', mean: 128, sigma: 40 } } })
+    const large = await noise.png().toBuffer()
+    const small = await picture('blue', 10, 10).png().toBuffer()
+    const done: string[] = []
+    const visitors = Array.from({ length: 24 }, () => save(large, { source: 'form', pdf: true }).then(() => done.push('visitor')))
+    const results = Promise.allSettled(visitors)
+    await save(small)
+    // Behind all of them, this would be 21.
+    expect(done.length).toBeLessThan(10)
+    const failed = (await results).filter((r) => r.status === 'rejected')
+    expect(failed.map((r) => r.reason as unknown)).toEqual(Array(3).fill(refused('rate_limited', /Try again/)))
+    await save(small, { source: 'form', pdf: true })
   })
 
   it('names files after what they are', () => {
@@ -241,7 +277,7 @@ describe('files in answers', () => {
     await submit(form, { logo: [{ name: '<b>evil</b>.html', size: 1, type: 'text/html', url: sent.url }] })
     const [response] = await call(t, t.member, 'forms.submissions', form.id)
     const name = nameIn(sent.url)
-    expect(response!.answers).toEqual({ logo: [{ ...sent, url: `/media/${name}` }] })
+    expect((await call(t, t.member, 'forms.submission', response!.id)).answers).toEqual({ logo: [{ ...sent, url: `/media/${name}` }] })
     expect(response!.label).toBe('Untitled response')
     expect(sent.size).toBe(readFileSync(pathOf(name)).length)
   })
@@ -258,8 +294,10 @@ describe('files in answers', () => {
     await expect(submit(form, { logo: [mine], more: [mine] })).rejects.toMatchObject({ fields: { more: expect.any(String) as string } })
     await expect(submit(form, { logo: Array(6).fill(mine) as FileAnswer[] })).rejects.toMatchObject({ fields: { logo: 'You can add up to 5 files.' } })
     // None of that used up the upload.
-    await submit(form, { logo: [mine] })
+    await submit(form, { logo: [mine] }, 'key')
     await expect(submit(form, { logo: [mine] })).rejects.toMatchObject({ code: 'invalid' })
+    // The same response again, because its sender never got an answer.
+    await submit(form, { logo: [mine] }, 'key')
     expect(await call(t, t.member, 'forms.submissions', form.id)).toHaveLength(1)
     expect(await call(t, t.member, 'forms.submissions', other.id)).toHaveLength(0)
   })

@@ -1,6 +1,7 @@
 import { ApiError, type ProjectDetail, type RunProgress } from '@pageflow/shared'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FakeScript } from '../../../test/fakeProvider'
+import { createRuntime } from '../runtime'
 import { reply, textOf, toolsOf } from '../test/helpers'
 import { createProfiles } from './index'
 import { addBuilt, addDraft, addResponse, COPY, picture, setupProfiles, type ProfileTest } from './testkit'
@@ -231,6 +232,27 @@ describe('a build that loses its ground', () => {
     const parts = createProfiles(t).build.settled!({ run: activeRun!, thread }, 'interrupted')
     expect(parts).toEqual([{ type: 'revision', rev: 1, changed: ['Hero', 'Features', 'Page details'] }])
     expect(await get(draft)).toMatchObject({ status: 'needs_attention', checks: [{ id: 'interrupted' }] })
+  })
+
+  it('can be continued when its result couldn’t be processed', async () => {
+    const draft = await addDraft(t)
+    const settle = vi.spyOn(t.projects, 'settle').mockImplementationOnce(() => {
+      throw new Error('broken')
+    })
+    t.fake.script = async (turn) => void (await turn.tool('write_page', { rev: 0, ...COPY }))
+    const { buildThreadId } = await t.projects.confirmBuild(t.member, draft.id)
+    await t.ended(buildThreadId!)
+    expect(settle).toHaveBeenCalledOnce()
+    expect(await get(draft)).toMatchObject({ status: 'needs_attention', rev: 1 })
+    const { project } = await ask(await get(draft), 'Check it again', (turn) => turn.say('It is fine.'))
+    expect(project.status).toBe('ready')
+  })
+
+  it('is settled at the next start if that never happened', async () => {
+    const project = await addBuilt(t)
+    t.db.run("UPDATE projects SET status = 'building' WHERE id = ?", project.id)
+    createRuntime(t, { profiles: createProfiles(t) }).queue.recover()
+    expect(await get(project)).toMatchObject({ status: 'needs_attention', checks: [{ id: 'interrupted' }] })
   })
 
   it('stops when the project is deleted', async () => {

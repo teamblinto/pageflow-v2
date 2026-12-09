@@ -216,12 +216,16 @@ test('publish privately, share, revoke, then make it public', async ({ browser }
   const share = await panel.getByRole('textbox', { name: 'New share link' }).inputValue()
   await stranger.goto(share)
   await expect(stranger.getByRole('heading', { level: 1 })).toHaveText('Warm homes, lower bills')
-  expect(await stranger.context().cookies()).toEqual([])
+  // The only cookie lets this page be opened again. Other pages don't get it, and no script can read it.
+  expect(await stranger.context().cookies()).toMatchObject([{ name: 'pageflow-share', domain: new URL(PRIVATE).hostname, path: `/${slug}`, httpOnly: true, sameSite: 'Lax' }])
+  await stranger.goto(`${PRIVATE}/${slug}`)
+  await expect(stranger.getByRole('heading', { level: 1 })).toHaveText('Warm homes, lower bills')
 
   await panel.getByRole('button', { name: /^Revoke/ }).first().click()
   await member.getByRole('dialog', { name: /Revoke/ }).getByRole('button', { name: 'Revoke', exact: true }).click()
   await expect(panel.getByRole('button', { name: /^Revoke/ })).toHaveCount(0)
   expect(await seen(share)).toEqual(missing)
+  expect(await seen(`${PRIVATE}/${slug}`)).toEqual(missing)
 
   await panel.getByRole('radio', { name: /Public/ }).click()
   await member.getByRole('dialog', { name: /Make this page public/ }).getByRole('button', { name: 'Make public' }).click()

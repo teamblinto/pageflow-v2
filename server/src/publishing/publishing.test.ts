@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ApiError, type PublishInput } from '@pageflow/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { APP, call, cookieFor, PRIVATE, PUBLIC, request } from '../../test/helpers'
+import { APP, call, cookieFor, cookieFrom, PRIVATE, PUBLIC, request } from '../../test/helpers'
 import { DAY, MINUTE } from '../util'
 import { CLEAN, image, pdf, richTemplate, setupPages, type TestPages } from './testPages'
 
@@ -75,6 +75,39 @@ describe('publishing', () => {
     }
     await expect(call(t, t.member, 'publishing.publish', id, input('a'))).rejects.toMatchObject({ code: 'conflict' })
     expect(t.db.all('SELECT * FROM publications')).toEqual([])
+  })
+
+  it('publishes nothing once the run was stopped or the member is gone', async () => {
+    const id = t.addProject()
+    const stop = new AbortController()
+    t.renders.answer = () => {
+      stop.abort()
+      return CLEAN
+    }
+    await expect(t.publishing.publish({ ...t.member, signal: stop.signal }, id, input('a'))).rejects.toMatchObject({ code: 'conflict' })
+    t.edit(id, { 'hero.title': 'Not checked yet' })
+    t.renders.answer = () => {
+      t.db.run('UPDATE users SET removed_at = ? WHERE id = ?', new Date().toISOString(), t.member.userId)
+      return CLEAN
+    }
+    await expect(call(t, t.member, 'publishing.publish', id, input('a'))).rejects.toMatchObject({ code: 'forbidden' })
+    expect([t.db.all('SELECT * FROM publications'), t.db.all('SELECT * FROM page_links'), actions()]).toEqual([[], [], []])
+  })
+
+  it('waits for a build that goes on after it was stopped, also when the page looked ready', async () => {
+    const id = t.addProject()
+    const at = new Date().toISOString()
+    t.db.insert('threads', { id: 'th', kind: 'build', project_id: id, owner_id: t.member.userId, title: '', created_at: at, updated_at: at })
+    const goOn = () => t.db.insert('runs', { id: 'run', thread_id: 'th', kind: 'build', status: 'queued', model_id: 'test', started_by: t.member.userId, started_at: at })
+    t.renders.answer = () => {
+      if (!t.db.one('SELECT 1 FROM runs')) goOn()
+      return CLEAN
+    }
+    // Once while the page is being checked, and once before.
+    for (let n = 0; n < 2; n++) await expect(call(t, t.member, 'publishing.publish', id, input('a'))).rejects.toMatchObject({ code: 'invalid', message: 'Wait for the build to finish.' })
+    expect(t.db.all('SELECT * FROM publications')).toEqual([])
+    t.db.run("UPDATE runs SET status = 'done'")
+    expect((await call(t, t.member, 'publishing.publish', id, input('a'))).live?.rev).toBe(1)
   })
 
   it('never goes back to a version of another project', async () => {
@@ -334,7 +367,8 @@ describe('private pages', () => {
     const signed = await location(share.url!)
     expect((await get(signed)).status).toBe(200)
     later(6 * MINUTE)
-    expect((await get(signed)).status).toBe(404)
+    expect(await location(signed)).toBe(`${PRIVATE}/renamed`)
+    expect(await location(`${PRIVATE}/renamed`)).toBe(`${APP}/open/renamed`)
     expect(await location(share.url!)).toBe(`${APP}/open/secret`)
     for (const days of [0, 91, 1.5]) expect(() => t.publishing.createShareLink(t.member, id, { label: '', days })).toThrow('between 1 and 90')
   })
@@ -349,6 +383,61 @@ describe('private pages', () => {
     expect((await get(`${url}styles.css`)).status).toBe(404)
     const forged = Buffer.from(JSON.stringify({ guest: { user: 'x' }, slug: '/evil.test' })).toString('base64url')
     expect((await get(`${PRIVATE}/_v/${forged}.x/`)).status).toBe(404)
+  })
+
+  describe('a guest who loads the page again after ten minutes', () => {
+    const share = async () => {
+      const { id } = await publishPrivate()
+      const link = await call(t, t.member, 'publishing.createShareLink', id, { label: 'Client', days: 7 })
+      const res = await get(link.url!)
+      return { id, link, res, cookie: cookieFrom(res), signed: res.headers.get('location')! }
+    }
+
+    it('gets in with the cookie of the share link, for as long as that link works', async () => {
+      const { id, link, res, cookie, signed } = await share()
+      const token = new URL(link.url!).searchParams.get('share')!
+      expect(res.headers.getSetCookie()).toEqual([`__Secure-pageflow-share=${token}; Path=/secret; Expires=${new Date(link.expiresAt).toUTCString()}; HttpOnly; Secure; SameSite=Lax`])
+      expect((await get(link.url!, { method: 'HEAD' })).headers.get('location')).toContain(`${PRIVATE}/_v/`)
+      expect((await get(signed)).headers.getSetCookie()).toEqual([])
+      later(11 * MINUTE)
+      expect(await location(signed)).toBe(`${PRIVATE}/secret`)
+      const again = await location(`${PRIVATE}/secret`, { cookie })
+      expect((await get(again)).status).toBe(200)
+
+      // Without a share link that works, it is like a page that doesn't exist.
+      const nothing = JSON.stringify(await seen(await get(`${PRIVATE}/nothing`)))
+      const refused = async (with_: string) => expect(JSON.stringify(await seen(await get(`${PRIVATE}/secret`, { cookie: with_ }))).replaceAll('secret', 'nothing')).toBe(nothing)
+      await refused('__Secure-pageflow-share=x')
+      await call(t, t.member, 'publishing.publish', t.addProject(), input('other', { visibility: 'private' }))
+      expect(await location(`${PRIVATE}/other`, { cookie })).toBe(`${APP}/open/other`)
+      await call(t, t.member, 'publishing.revokeShareLink', id, link.id)
+      await refused(cookie)
+      expect((await get(again)).status).toBe(404)
+    })
+
+    it('not after the share link has expired', async () => {
+      const { cookie } = await share()
+      later(7 * DAY - MINUTE)
+      expect(await location(`${PRIVATE}/secret`, { cookie })).toContain('/_v/')
+      later(2 * MINUTE)
+      const res = await get(`${PRIVATE}/secret`, { cookie })
+      expect([res.headers.get('location'), res.headers.getSetCookie()]).toEqual([`${APP}/open/secret`, []])
+    })
+
+    it('also when the link was renamed and the page published again', async () => {
+      const { id, cookie, signed } = await share()
+      await call(t, t.member, 'publishing.publish', id, input('renamed', { visibility: 'private' }))
+      const newer = await location(signed)
+      expect((await get(newer)).status).toBe(200)
+      later(11 * MINUTE)
+      // Back to where the cookie is, which then moves to the new link.
+      expect(await location(newer)).toBe(`${PRIVATE}/secret`)
+      const res = await get(`${PRIVATE}/secret`, { cookie })
+      expect(res.headers.getSetCookie()[0]).toContain('; Path=/renamed;')
+      later(11 * MINUTE)
+      expect(await location(res.headers.get('location')!)).toBe(`${PRIVATE}/renamed`)
+      expect(await location(`${PRIVATE}/renamed`, { cookie: cookieFrom(res) })).toContain('/_v/')
+    })
   })
 
   it('moves on to a newer copy without extra time, and to the public host when the page becomes public', async () => {

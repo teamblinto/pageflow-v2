@@ -1,5 +1,5 @@
 import type { Answers, BriefAnswer, FormSchema, PageCheck, PageContent, SlotDef, SlotManifest, SlotValue } from '../types'
-import { isImage, isLink, isList, validateContent } from './content'
+import { isHiddenSlot, isImage, isLink, isList, validateContent } from './content'
 
 const same = (a: SlotValue | undefined, b: SlotValue | undefined) => JSON.stringify(a) === JSON.stringify(b)
 /**
@@ -18,7 +18,7 @@ export function checkPage(manifest: SlotManifest, sample: PageContent, content: 
     slot: issue.path.replace(/\[.*$/, ''),
   }))
   for (const def of manifest.slots) {
-    if (def.section && content.hiddenSections.includes(def.section)) continue
+    if (isHiddenSlot(def, content)) continue
     const value = content.slots[def.key]
     const section = manifest.sections.find((s) => s.key === def.section)?.label
     const where = section ? `${section}: ${def.label.toLowerCase()}` : def.label

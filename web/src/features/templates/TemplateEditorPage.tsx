@@ -1,4 +1,4 @@
-import type { ApiError, TemplateDetail, TemplateFiles } from '@pageflow/shared'
+import type { ApiError, TemplateDetail, TemplateVersion } from '@pageflow/shared'
 import { useState, type ReactNode } from 'react'
 import { useProject, useTemplate } from '@/api/queries'
 import { useTitle } from '@/lib/useTitle'
@@ -39,14 +39,14 @@ function TemplateSession({ template }: { template: TemplateDetail }) {
 function ForProject({ projectId }: { projectId: string }) {
   const project = useProject(projectId)
   // Saving pins a new version, which must not reset the editor on its way out.
-  const [first, setFirst] = useState<TemplateFiles | null>(null)
-  const files = first ?? project.data?.templateVersion?.files ?? null
-  if (files && !first) setFirst(files)
+  const [first, setFirst] = useState<TemplateVersion | null>(null)
+  const base = first ?? project.data?.templateVersion ?? null
+  if (base && !first) setFirst(base)
   return (
     <Loaded query={project} loading={<EditorSkeleton />} error={(error) => <Failed error={error} onRetry={() => void project.refetch()} action={<LinkButton to="/">Go home</LinkButton>} />}>
       {(data) =>
-        files ? (
-          <ProjectTemplateEditor project={data} initial={files} />
+        base ? (
+          <ProjectTemplateEditor key={base.id} project={data} base={base} onReplaced={setFirst} />
         ) : (
           <Centered>
             <EmptyState

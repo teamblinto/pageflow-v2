@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { addUpload, formForUpload } from '../forms/uploads'
 import type { AppEnv } from '../http/context'
 import { notFound } from '../http/errors'
-import { LIMITS } from '../http/security'
+import { LIMITS, network } from '../http/security'
 import type { Services } from '../services'
 import { HOUR } from '../util'
 import { fileTooLarge, MAX_FILE } from './store'
@@ -54,16 +54,16 @@ export function mediaRoutes(s: Services): Hono<AppEnv> {
     .post(
       '/api/upload/form/:publicId',
       async (c, next) => {
-        const { ip } = c.get('rc')
-        s.limiter.take(`all:ip:${ip}`, LIMITS.visitor)
-        s.limiter.take(`upload:ip:${ip}`, VISITOR_UPLOADS)
-        s.limiter.take(`upload-hour:ip:${ip}`, VISITOR_UPLOADS_PER_HOUR, HOUR)
+        const from = network(c.get('rc').ip)
+        s.limiter.take(`all:ip:${from}`, LIMITS.visitor)
+        s.limiter.take(`upload:ip:${from}`, VISITOR_UPLOADS)
+        s.limiter.take(`upload-hour:ip:${from}`, VISITOR_UPLOADS_PER_HOUR, HOUR)
         // Refuse before reading 5 MB that nobody asked for.
         formForUpload(s, c.req.param('publicId'))
         await next()
       },
       limitBody(true),
-      async (c) => c.json(await addUpload(s, c.req.param('publicId'), await readUpload(c))),
+      async (c) => c.json(await addUpload(s, c.req.param('publicId'), { ...(await readUpload(c)), ip: c.get('rc').ip })),
     )
     .get('/media/:name', async (c) => {
       // Throws when nobody is signed in: clients' files are only for the team.

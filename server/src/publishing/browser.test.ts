@@ -2,9 +2,10 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createAdaptorServer } from '@hono/node-server'
 import puppeteer, { type Browser, type Page } from 'puppeteer-core'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cookieFor } from '../../test/helpers'
 import { findChromium } from '../renderer/find'
+import { MINUTE } from '../util'
 import { image, richTemplate, setupPages, type TestPages } from './testPages'
 
 const executablePath = findChromium(process.env['PAGEFLOW_CHROMIUM_PATH'] ?? null)
@@ -105,6 +106,26 @@ Promise.all([
     expect(page.url()).toContain(`${t.config.private.origin}/_v/`)
     expect(await look(page)).toEqual({ ...loaded, origin: 'null', cookies: 'no access' })
     expect(arrived).toEqual([])
+  })
+
+  it('lets a guest load a shared page again after its address has expired', async () => {
+    const id = add()
+    await t.publishing.publish(t.member, id, { slug: 'shared-page', visibility: 'private', noindex: true })
+    const { url } = await t.publishing.createShareLink(t.member, id, { label: '', days: 7 })
+    const context = await browser.createBrowserContext()
+    const page = await context.newPage()
+    await page.goto(url!)
+    const first = page.url()
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * MINUTE })
+    try {
+      await page.reload()
+      expect(await look(page)).toEqual({ ...loaded, origin: 'null', cookies: 'no access' })
+      expect(page.url()).toContain(`${t.config.private.origin}/_v/`)
+      expect(page.url()).not.toBe(first)
+    } finally {
+      vi.useRealTimers()
+      await context.close()
+    }
   })
 
   it('shows a preview in the app’s frame and in no other', async () => {

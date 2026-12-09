@@ -46,17 +46,36 @@ export function forwardedIp(config: Config, peer: string | undefined, forwarded:
 }
 export const clientIp = (config: Config, c: Context<AppEnv>): string => forwardedIp(config, c.env?.incoming?.socket.remoteAddress, c.req.header('x-forwarded-for'))
 
-/** Attempts in a fixed window. In memory, because there is one process. */
+/** What limits count instead of an address. One home or server usually has a whole IPv6 /64. */
+export function network(ip: string): string {
+  return ip.includes(':') ? [...ip.split('::')[0]!.split(':'), '0', '0', '0'].slice(0, 4).join(':') : ip
+}
+
+const MAX_KEYS = 50_000
+/** Attempts, or any other amount, in a fixed window. In memory, because there is one process. */
 export class RateLimiter {
   readonly #hits = new Map<string, { count: number; resetAt: number }>()
   constructor(private readonly scale = 1) {}
 
-  take(key: string, limit: number, windowMs = MINUTE): void {
+  take(key: string, limit: number, windowMs = MINUTE, { amount = 1, refusal = 'Too many attempts. Wait a minute and try again.' } = {}): void {
     const now = Date.now()
-    if (this.#hits.size > 20_000) for (const [k, v] of this.#hits) if (v.resetAt <= now) this.#hits.delete(k)
     let hit = this.#hits.get(key)
-    if (!hit || hit.resetAt <= now) this.#hits.set(key, (hit = { count: 0, resetAt: now + windowMs }))
-    if (++hit.count > limit * this.scale) throw new ApiError('rate_limited', 'Too many attempts. Wait a minute and try again.')
+    if (!hit || hit.resetAt <= now) {
+      // Also moves it behind the older ones.
+      this.#hits.delete(key)
+      if (this.#hits.size >= MAX_KEYS) this.#makeRoom(now)
+      this.#hits.set(key, (hit = { count: 0, resetAt: now + windowMs }))
+    }
+    if (hit.count + amount > limit * this.scale) throw new ApiError('rate_limited', refusal)
+    hit.count += amount
+  }
+  /** Strangers decide how many keys there are. When nothing has ended, the oldest go, and enough of them that this stays rare. */
+  #makeRoom(now: number): void {
+    for (const [key, hit] of this.#hits) if (hit.resetAt <= now) this.#hits.delete(key)
+    for (const key of this.#hits.keys()) {
+      if (this.#hits.size <= MAX_KEYS * 0.9) break
+      this.#hits.delete(key)
+    }
   }
 }
 /** Calls per minute: per member when signed in, otherwise per address. */

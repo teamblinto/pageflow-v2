@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
 import { keys, storeSaved } from '@/api/queries'
 import { surviveLostAnswer } from '@/lib/lostAnswer'
+import { onReconnect } from '@/lib/reconnect'
 import { sameFiles } from './files'
 
 export type SaveStatus = 'saved' | 'waiting' | 'saving' | 'failed' | 'conflict'
@@ -83,6 +84,8 @@ export function useDraftSave(template: TemplateDetail, files: TemplateFiles) {
     const timer = setTimeout(() => void flush(), 800)
     return () => clearTimeout(timer)
   }, [due, files, flush])
+
+  useEffect(() => onReconnect(() => void flush()), [flush])
 
   const status: SaveStatus = conflict ? 'conflict' : saving ? 'saving' : !dirty ? 'saved' : failed === files ? 'failed' : 'waiting'
   return { status, dirty, flush, keepMine, /** The draft this text is based on. */ rev }

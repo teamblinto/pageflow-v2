@@ -79,6 +79,25 @@ describe('database', () => {
     ).toThrow('no')
     expect([seen, db.setting('x')]).toEqual([['forms'], undefined])
   })
+
+  it('keeps what is committed, and tells everyone else, when someone who was told fails', () => {
+    const { db } = database()
+    migrate(db)
+    const errors: unknown[] = []
+    db.onError = (err) => errors.push(err)
+    const problem = new Error('a listener failed')
+    const told: string[] = []
+    const result = db.tx(() => {
+      db.setSetting('x', 1)
+      db.afterCommit(() => told.push('first'))
+      db.afterCommit(() => {
+        throw problem
+      })
+      db.afterCommit(() => told.push('last'))
+      return 'saved'
+    })
+    expect([result, db.setting('x'), told, errors]).toEqual(['saved', 1, ['first', 'last'], [problem]])
+  })
 })
 
 describe('configuration', () => {

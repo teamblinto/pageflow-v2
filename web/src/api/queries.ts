@@ -68,6 +68,10 @@ export function storeSaved<T extends { rev?: number; draftRev?: number }>(client
   if (fetching) void client.invalidateQueries({ queryKey, exact: true })
 }
 
+/** The answer to a sent message shows the thread as the run was added. Live updates that know this run are as new or newer. */
+export const latestThread = (known: ThreadDetail | undefined, sent: ThreadDetail): ThreadDetail =>
+  known && (known.messages.length > sent.messages.length || (known.lastRun && known.lastRun.id === sent.lastRun?.id)) ? known : sent
+
 /** Mounted once. Refetches visible data when something changes anywhere. */
 export function useLiveUpdates(): void {
   const client = useQueryClient()

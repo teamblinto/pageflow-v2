@@ -495,11 +495,13 @@ export const mockClient: ApiClient = {
       if (!/^image\/(png|jpe?g|webp|gif)$|^application\/pdf$/.test(file.type)) throw new ApiError('invalid', 'Use a PNG, JPG, WebP, GIF or PDF file.')
       return { name: file.name, size: file.size, type: file.type, url: await readFile(file) }
     },
-    async submit({ publicId, versionId, answers, trap }) {
+    async submit({ publicId, versionId, key, answers, trap }) {
       await network('write')
       // Filled only by bots. They get the same response as everyone else.
       if (trap) return
       await write((db) => {
+        // This one already arrived, but its sender didn't hear so.
+        if (db.submissions.some((s) => s.requestKey === key && db.forms.find((f) => f.id === s.formId)?.publicId === publicId)) return
         const row = db.forms.find((f) => f.publicId === publicId && !f.deletedAt)
         const version = db.formVersions.find((v) => v.id === versionId && v.formId === row?.id)
         if (!row || !version) throw new ApiError('not_found', 'This form isn’t available.')
@@ -516,7 +518,7 @@ export const mockClient: ApiClient = {
           }
         }
         if (Object.keys(fields).length) throw invalid(fields)
-        db.submissions.push({ id: uid('sub'), formId: row.id, formVersionId: version.id, answers, createdAt: nowIso() })
+        db.submissions.push({ id: uid('sub'), formId: row.id, formVersionId: version.id, answers, createdAt: nowIso(), requestKey: key })
       }, ev('submissions'), ev('forms'))
     },
   },
@@ -586,12 +588,13 @@ export const mockClient: ApiClient = {
         return templateDetail(db, getTemplate(db, copy))
       }, ev('templates')),
     remove: (id) => mutate((db, user) => moveToTrash(db, 'template', id, user.id), ev('templates', id), ev('trash')),
-    createProjectVersion: (projectId, files) =>
+    createProjectVersion: ({ projectId, baseVersionId, files }) =>
       mutate((db, user) => {
         const project = getProject(db, projectId)
         const base = versionFor(db, project)
         if (!base) throw new ApiError('invalid', 'Choose a template first.')
         if (project.status === 'building') throw new ApiError('conflict', 'Wait for the build to finish.')
+        if (base.id !== baseVersionId) throw new ApiError('conflict', 'Someone else changed this project’s template while you were editing.')
         const error = validateTemplate(files).find((i) => i.severity === 'error')
         if (error) throw new ApiError('invalid', error.message)
         const version = { id: uid('tv'), templateId: base.templateId, number: base.number, notes: `Only for ${project.name}`, files, ...readTemplate(files['index.html']), createdAt: nowIso(), createdBy: user.id, projectId }
@@ -638,7 +641,8 @@ export const mockClient: ApiClient = {
         if (patch.name !== undefined) row.name = patch.name.trim() || 'Untitled project'
         if (patch.step) row.step = patch.step
         if (patch.prompt !== undefined) row.brief.prompt = patch.prompt
-        if (patch.formId !== undefined) row.brief.formId = patch.formId
+        // A response belongs to its form.
+        if (patch.formId !== undefined && patch.formId !== row.brief.formId) Object.assign(row.brief, { formId: patch.formId, ...(row.brief.submissionId && { submissionId: null, answers: [] }) })
         if (patch.submissionId !== undefined && patch.submissionId !== row.brief.submissionId) {
           const submission = db.submissions.find((s) => s.id === patch.submissionId)
           const previous = db.submissions.find((s) => s.id === row.brief.submissionId)

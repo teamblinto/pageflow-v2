@@ -1,30 +1,19 @@
-import { ApiError, renderPublished, slotText, type Id, type PageCheck, type PageLink, type ProjectStatus, type PublishInput } from '@pageflow/shared'
-import { invalid, notFound } from '../http/errors'
-import type { Actor } from '../http/context'
-import { mediaIn, nestingChecked } from '../preview/pages'
+import { ApiError, renderPublished, slotText, type Id, type PageLink, type PublishInput } from '@pageflow/shared'
+import { assertStillActing, type Actor } from '../http/context'
+import { invalid } from '../http/errors'
+import { mediaIn } from '../preview/pages'
+import { checksOf, liveProject, type ProjectRow } from '../projects/rows'
 import type { Services } from '../services'
+import { nestingChecked } from '../templates/fit'
 import { DAY, isoIn, newId, nowIso, randomToken, sha256 } from '../util'
 import { PageLinks, toShareLink } from './links'
 import { publicationBase } from './publications'
-
-interface ProjectRow {
-  id: Id
-  name: string
-  status: ProjectStatus
-  rev: number
-  checked_rev: number
-  checks: string
-}
 
 export function createPublishing(s: Services): Services['publishing'] {
   const { db, bus, audit } = s
   const links = new PageLinks(s)
 
-  const project = (projectId: Id): ProjectRow => {
-    const row = db.one<ProjectRow>('SELECT id, name, status, rev, checked_rev, checks FROM projects WHERE id = ? AND deleted_at IS NULL', projectId)
-    if (!row) throw notFound('project')
-    return row
-  }
+  const project = (projectId: Id) => liveProject(db, projectId)
   const view = (projectId: Id): PageLink => {
     const link = links.view(projectId)
     if (!link) throw new ApiError('not_found', 'This page isn’t published.')
@@ -38,9 +27,8 @@ export function createPublishing(s: Services): Services['publishing'] {
   const goLive = (projectId: Id, publicationId: Id | null) => db.run('UPDATE page_links SET live_publication_id = ?, updated_at = ? WHERE project_id = ?', publicationId, nowIso(), projectId)
 
   const assertReady = (row: ProjectRow) => {
-    if (row.status === 'building') throw new ApiError('invalid', 'Wait for the build to finish.')
-    const checks = JSON.parse(row.checks) as PageCheck[]
-    if (row.status !== 'ready' || checks.some((check) => check.severity === 'error')) throw new ApiError('invalid', 'Fix the page checks before publishing.')
+    if (row.building) throw new ApiError('invalid', 'Wait for the build to finish.')
+    if (row.status !== 'ready' || checksOf(row).some((check) => check.severity === 'error')) throw new ApiError('invalid', 'Fix the page checks before publishing.')
   }
   const changeLink = (actor: Actor, projectId: Id, patch: Partial<PublishInput>) => {
     const link = links.require(projectId)
@@ -57,8 +45,11 @@ export function createPublishing(s: Services): Services['publishing'] {
     const { content, version } = s.projects.revision(row.id, row.rev)
     const id = newId('pub')
     const base = publicationBase(id)
-    const html = nestingChecked(() => renderPublished(version.files, content, base))
-    const media = mediaIn(html, `${base}media/`).filter((name) => s.media.find(name)?.mime.startsWith('image/'))
+    const { html, names } = nestingChecked(() => {
+      const html = renderPublished(version.files, content, base)
+      return { html, names: mediaIn(html, `${base}media/`) }
+    })
+    const media = names.filter((name) => s.media.find(name)?.mime.startsWith('image/'))
     db.insert('publications', {
       id,
       project_id: row.id,
@@ -91,7 +82,7 @@ export function createPublishing(s: Services): Services['publishing'] {
 
     async publish(actor, projectId, input) {
       const before = project(projectId)
-      if (before.status === 'building') assertReady(before)
+      if (before.building) assertReady(before)
       links.assertFree(projectId, input.slug)
       try {
         await s.previews.ensureChecked(projectId)
@@ -100,6 +91,7 @@ export function createPublishing(s: Services): Services['publishing'] {
         throw e
       }
       return db.tx(() => {
+        assertStillActing(s, actor)
         // Checking takes a moment. Only what the member was looking at may go live.
         const row = project(projectId)
         if (row.rev !== before.rev || row.checked_rev !== row.rev) throw new ApiError('conflict', 'The page changed while it was being published. Look at it again, then publish.')

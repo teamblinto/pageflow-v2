@@ -1,10 +1,10 @@
-import type { Answers, AnswerValue, FileAnswer, FormField, FormSchema } from '@pageflow/shared'
+import { MAX, type Answers, type AnswerValue, type FileAnswer, type FormField, type FormSchema } from '@pageflow/shared'
 
 /** The rules of `web/src/features/forms/answers.ts`, for input that didn't have to come from our page. */
 
 export const MAX_FILES = 5
 const MAX_LABEL = 120
-const MAX_LENGTH: Partial<Record<FormField['type'], number>> = { short_text: 1000, long_text: 20_000, email: 254, url: 2000, phone: 60, number: 60 }
+const MAX_LENGTH: Partial<Record<FormField['type'], number>> = { short_text: 1000, long_text: MAX.answer, email: MAX.email, url: MAX.linkAddress, phone: 60, number: 60, date: 60, choice: MAX.option, dropdown: MAX.option }
 
 const RETRY = 'This answer can’t be used. Answer again.'
 class Problem extends Error {}
@@ -12,9 +12,15 @@ const refuse = (message: string): never => {
   throw new Problem(message)
 }
 
+function checkLength(type: FormField['type'], text: string): void {
+  const max = MAX_LENGTH[type]
+  if (max && text.length > max) refuse(`Use at most ${max.toLocaleString('en')} characters.`)
+}
+/** Strangers choose this text, so every pattern here and below must take time in proportion to its length. */
 function cleanText(type: FormField['type'], value: string): string {
+  checkLength(type, value.trim())
   const text = value.replace(/\r\n?/g, '\n').replace(/(?![\n\t])\p{Cc}/gu, '').trim()
-  return type === 'long_text' ? text : text.replace(/\s*[\n\t]\s*/g, ' ')
+  return type === 'long_text' ? text : text.replace(/\s+/g, (gap) => (/[\n\t]/.test(gap) ? ' ' : gap))
 }
 const withProtocol = (text: string) => (/^[a-z][a-z\d+.-]*:/i.test(text) ? text.replace(/^https?:/i, (p) => p.toLowerCase()) : `https://${text}`)
 function isDate(text: string): boolean {
@@ -25,10 +31,10 @@ function isDate(text: string): boolean {
 
 function checkText(field: FormField, value: string): string {
   const text = field.type === 'url' ? withProtocol(value) : value
-  const max = MAX_LENGTH[field.type]
-  if (max && text.length > max) refuse(`Use at most ${max.toLocaleString('en')} characters.`)
+  // A link may just have become longer.
+  checkLength(field.type, text)
   if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) refuse('Enter a full email address, like name@example.com.')
-  if (field.type === 'url' && !(/^https?:\/\/[^\s/]+\.\S+$/.test(text) && URL.canParse(text))) refuse('Enter a full link, like https://example.com.')
+  if (field.type === 'url' && (/\s/.test(text) || !/^https?:\/\/[^\s/]+\.\S/.test(text) || !URL.canParse(text))) refuse('Enter a full link, like https://example.com.')
   if (field.type === 'phone' && text.replace(/\D/g, '').length < 5) refuse('Enter a full phone number.')
   if (field.type === 'number' && !/^(?=.*\d)[-+]?(\d[\d\s,]*)?(\.\d+)?$/.test(text)) refuse('Enter a number.')
   if (field.type === 'date' && !isDate(text)) refuse('Enter a full date.')

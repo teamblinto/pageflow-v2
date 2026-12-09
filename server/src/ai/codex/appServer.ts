@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Logger } from '../../log'
 import { errorText } from '../../util'
 import { endProcess, run, start } from '../cli'
+import { hideSecrets, stderrTail } from '../secrets'
 import { CODEX_VERSION, serverArgs, writeCatalog } from './config'
 import { json, text, type Json } from './json'
 
@@ -104,14 +105,14 @@ export class AppServer {
     const { promise: closed, resolve } = Promise.withResolvers<void>()
     const running: Running = { child, closed, pending: new Map() }
     this.#running = running
-    let stderr = ''
-    child.stderr.on('data', (d: Buffer) => void (stderr = (stderr + d.toString()).slice(-2000)))
+    const stderr = stderrTail()
+    child.stderr.on('data', (d: Buffer) => stderr.add(d.toString()))
     child.stdin.on('error', () => undefined)
-    child.on('error', (err) => void (stderr += err.message))
+    child.on('error', (err) => stderr.add(err.message))
     child.on('close', (exit) => {
       this.#running = null
       this.#starting = null
-      if (!this.#stopped) log.warn('Codex has ended', { exit, stderr })
+      if (!this.#stopped) log.warn('Codex has ended', { exit, stderr: stderr.text() })
       for (const p of running.pending.values()) p.reject(new Error('Codex has ended'))
       for (const l of [...this.#listeners]) l.exit?.()
       resolve()
@@ -170,7 +171,7 @@ export class AppServer {
         if (result) return { result: await result }
       }
     } catch (err) {
-      this.o.log.error('a tool call of Codex failed', { err: errorText(err) })
+      this.o.log.error('a tool call of Codex failed', { err: hideSecrets(errorText(err)) })
     }
     return { result: { contentItems: [{ type: 'inputText', text: 'This tool isn’t available.' }], success: false } }
   }

@@ -1,4 +1,4 @@
-import { ApiError, blankTemplate, type Id, type TemplateDetail, type TemplateFiles, type TemplateSummary, type TemplateVersion } from '@pageflow/shared'
+import { ApiError, blankTemplate, type Id, type TemplateDetail, type TemplateFiles, type TemplateSummary } from '@pageflow/shared'
 import { assertOwner } from '../http/context'
 import { invalid, notFound } from '../http/errors'
 import { alreadyGone, bestMatches, copyName, trashItem, type TrashRow } from '../library/common'
@@ -46,14 +46,13 @@ export function createTemplates(s: Services): Templates {
   const { db, bus, audit } = s
   const versions = new Versions(db)
 
-  const toSummary = (row: SummaryRow, latest: TemplateVersion | null): TemplateSummary => ({
+  const toSummary = (row: SummaryRow): Omit<TemplateSummary, 'latest'> => ({
     id: row.id,
     name: row.name,
     description: row.description,
     category: row.category,
     updatedAt: row.updated_at,
     createdBy: row.created_by,
-    latest,
     projectCount: row.project_count,
     hasDraft: row.has_draft === 1,
   })
@@ -68,10 +67,10 @@ export function createTemplates(s: Services): Templates {
     if (!row) throw notFound('template')
     const draft = draftOf(id)
     const files = filesOf(draft)
-    const all = versions.ofTemplate(id)
     return {
-      ...toSummary(row, all[0] ?? null),
-      versions: all,
+      ...toSummary(row),
+      latest: row.latest_id === null ? null : versions.find(row.latest_id),
+      versions: versions.ofTemplate(id),
       draft: files && draft.draft_updated_at && draft.draft_updated_by ? { files, updatedAt: draft.draft_updated_at, updatedBy: draft.draft_updated_by } : null,
       draftRev: draft.draft_rev,
     }
@@ -110,8 +109,8 @@ export function createTemplates(s: Services): Templates {
     findVersion: (id) => versions.find(id),
     list() {
       const rows = db.all<SummaryRow>(`${SUMMARY} ORDER BY t.updated_at DESC, t.rowid DESC`)
-      const latest = new Map(versions.load(rows.flatMap((r) => r.latest_id ?? [])).map((v) => [v.templateId, v]))
-      return rows.map((row) => toSummary(row, latest.get(row.id) ?? null))
+      const latest = new Map(versions.summaries(rows.flatMap((r) => r.latest_id ?? [])).map((v) => [v.templateId, v]))
+      return rows.map((row) => ({ ...toSummary(row), latest: latest.get(row.id) ?? null }))
     },
     get: (_actor, id) => detail(id),
     version(_actor, id) {
@@ -124,6 +123,8 @@ export function createTemplates(s: Services): Templates {
       change(id, () => {
         const row = db.one<{ name: string; description: string; category: string }>('SELECT name, description, category FROM templates WHERE id = ?', id)!
         const next = clean({ name: patch.name ?? row.name, description: patch.description ?? row.description, category: patch.category ?? row.category })
+        // Projects are shown with the name of their template.
+        if (next.name !== row.name) bus.change('projects')
         db.run('UPDATE templates SET name = ?, description = ?, category = ?, updated_at = ? WHERE id = ?', next.name, next.description, next.category, nowIso(), id)
       }),
     validate: (_actor, files) => templateIssues(s.media, files),
@@ -158,16 +159,16 @@ export function createTemplates(s: Services): Templates {
         bus.change('templates', id)
         bus.change('trash')
       }),
-    createProjectVersion: (actor, projectId, files) =>
+    createProjectVersion: (actor, { projectId, baseVersionId, files }) =>
       db.tx(() => {
         const project = liveProject(db, projectId)
         const base = project.template_version_id === null ? null : versions.find(project.template_version_id)
         if (!base) throw new ApiError('invalid', 'Choose a template first.')
         if (project.building) throw new ApiError('conflict', 'Wait for the build to finish.')
+        if (base.id !== baseVersionId) throw new ApiError('conflict', 'This project’s template changed while you were editing. Open it again before you make your changes.')
         assertValidTemplate(s.media, files)
         const version = versions.add({ templateId: base.templateId, number: base.number, notes: `Only for ${project.name}`, files, projectId, userId: actor.userId })
         s.projects.changeTemplate(actor, { projectId, versionId: version.id, summary: 'Changed the template for this project', runId: null })
-        bus.change('templates', base.templateId)
         return version
       }),
 

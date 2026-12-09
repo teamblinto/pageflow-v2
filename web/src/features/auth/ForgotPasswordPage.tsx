@@ -1,3 +1,4 @@
+import { MAX } from '@pageflow/shared'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
 import { useAction } from '@/api/queries'
@@ -41,6 +42,7 @@ export default function ForgotPasswordPage() {
               {...control}
               name="email"
               type="email"
+              maxLength={MAX.email}
               autoComplete="username"
               value={email}
               onChange={(e) => {

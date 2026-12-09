@@ -277,6 +277,27 @@
   grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: var(--s3);
 }
+.request dl > div[data-long] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+.request dl > div > dd + dd {
+  grid-column: -2;
+}
+.side {
+  color: var(--ink-3);
+}
+.longText {
+  max-height: 24rem;
+  margin-block: var(--s1) var(--s2);
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  font: var(--text-sm) / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .request dt {
   color: var(--ink-3);
 }

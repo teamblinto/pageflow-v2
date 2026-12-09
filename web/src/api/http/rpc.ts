@@ -1,6 +1,7 @@
 import { ApiError, type ApiErrorCode } from '@pageflow/shared'
 // Types only: the table itself would bring the server's validation library into the app.
 import type { RpcArgs, RpcMethod, RpcResult } from '@pageflow/shared/rpc'
+import { MAX_UPLOAD } from '@/lib/images'
 
 export type Call = <M extends RpcMethod>(method: M, args: RpcArgs<M>, signal?: AbortSignal) => Promise<RpcResult<M>>
 
@@ -10,6 +11,8 @@ const TIMEOUT_MS = 120_000
 const unreachable = () => new ApiError('network', 'Couldn’t reach the server. Check your connection and try again.')
 /** A proxy that answers for a server that is restarting, for example. */
 const garbled = () => new ApiError('network', 'The server isn’t answering properly. Try again in a minute.')
+
+const tooLarge = () => new ApiError('invalid', 'This file is too large. Use a smaller one.')
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
@@ -39,7 +42,8 @@ export async function post(path: string, body: string | FormData, signal?: Abort
   try {
     answer = JSON.parse(answer as string)
   } catch {
-    throw garbled()
+    // A proxy with a lower limit than the server answers for itself.
+    throw response.status === 413 ? tooLarge() : garbled()
   }
   if (!response.ok) throw errorOf(answer)
   return answer
@@ -52,8 +56,14 @@ export const callServer: Call = async (method, args, signal) => {
   return (await post(`/api/rpc/${method}`, JSON.stringify(sent), signal)) as never
 }
 
-export function upload(path: string, file: File): Promise<unknown> {
+export async function upload(path: string, file: File): Promise<unknown> {
   const form = new FormData()
   form.append('file', file, file.name)
-  return post(path, form)
+  try {
+    return await post(path, form)
+  } catch (error) {
+    // The server hangs up in the middle of a file over its limit, so its own answer never arrives.
+    if (file.size > MAX_UPLOAD && error instanceof ApiError && error.code === 'network') throw new ApiError('invalid', 'Files can be up to 5 MB.')
+    throw error
+  }
 }

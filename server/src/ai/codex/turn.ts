@@ -3,6 +3,7 @@ import type { Logger } from '../../log'
 import { errorText } from '../../util'
 import type { BoundTool, ProviderTurn, TurnErrorCode, TurnInput, TurnOutcome } from '../contract'
 import { CodexError, type AppServer } from './appServer'
+import { hideSecrets } from '../secrets'
 import { json, list, number, text, type Json } from './json'
 
 /** What a turn may consist of. Anything else would be a tool of Codex's own. */
@@ -71,7 +72,7 @@ export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: 
     interrupt().catch((err: unknown) => {
       // The turn was already over.
       if (err instanceof CodexError) return
-      log.warn('Codex didn’t stop a turn', { err: errorText(err) })
+      log.warn('Codex didn’t stop a turn', { err: hideSecrets(errorText(err)) })
       // It would go on working, and spending, without anybody listening.
       void server.restart()
     })

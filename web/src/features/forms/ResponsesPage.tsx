@@ -1,4 +1,4 @@
-import type { FormDetail, Submission } from '@pageflow/shared'
+import type { FormDetail, SubmissionSummary } from '@pageflow/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useForm, useProjects, useSubmissions } from '@/api/queries'
@@ -67,7 +67,7 @@ function NoResponses({ form }: { form: FormDetail }) {
   )
 }
 
-function ResponseList({ responses }: { responses: Submission[] }) {
+function ResponseList({ responses }: { responses: SubmissionSummary[] }) {
   const projects = useProjects().data
   const [text, setText] = useState('')
   const [limit, setLimit] = useState(PAGE)

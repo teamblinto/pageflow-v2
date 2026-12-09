@@ -1,12 +1,13 @@
-import type { Id, ProjectDetail, ProjectDraftPatch, TemplateVersion } from '@pageflow/shared'
+import { MAX, type Id, type ProjectDetail, type ProjectDraftPatch, type TemplateVersion } from '@pageflow/shared'
 import { z } from 'zod'
 import type { Actor } from '../../../http/context'
 import type { Services } from '../../../services'
 import { defineTool, ToolError, type AnyTool } from '../../contract'
 import { ask, call, id, part, projectRef, rev } from '../access'
+import { rows } from '../details'
 import { checkLines, checkPage, getProject, readBrief, readPage, versionOf, viewImage, viewProject, writePage } from '../page'
 import { applyChange, changeDetails, changeInput } from '../slots'
-import { dataPart, day, output, plural, rows, shorten, untrusted } from '../text'
+import { dataPart, day, output, plural, shorten, untrusted } from '../text'
 import { applyEdits, editDetails, edits } from './source'
 import { assertValid } from './templates'
 
@@ -14,7 +15,7 @@ const project = id.describe('Project id')
 const pageRev = rev.describe('Page revision from read_page or your last change')
 const draftRev = rev.describe('Setup revision from read_project or your last change')
 const setUp = {
-  name: z.string().min(1).max(120).optional(),
+  name: z.string().min(1).max(MAX.projectName).optional(),
   response: id.optional().describe('Response id. Its answers become the brief'),
   template: id.optional().describe('Template id for its newest version, or a version id'),
 }
@@ -65,7 +66,7 @@ export function projectTools(s: Services): AnyTool[] {
 
   const setUpTools = [
     defineTool({
-      name: 'create_project', effect: 'write', input: { prompt: z.string().max(20_000).optional().describe('What to build. Default: the workspace’s standard request'), ...setUp },
+      name: 'create_project', effect: 'write', input: { prompt: z.string().max(MAX.prompt).optional().describe('What to build. Default: the workspace’s standard request'), ...setUp },
       description: 'Creates a project in setup. Nothing is built until start_build.',
       label: () => 'Creating a project',
       target: () => null,
@@ -81,7 +82,7 @@ export function projectTools(s: Services): AnyTool[] {
     }),
     defineTool({
       name: 'set_up_project', effect: 'write',
-      input: { project, rev: draftRev, prompt: z.string().min(1).max(20_000).optional().describe('What to build'), ...setUp, answers: z.array(z.strictObject({ id, value: z.string().max(20_000) })).min(1).max(200).optional().describe('New text for answers in the brief, with ids from read_brief. Empty text takes an answer out') },
+      input: { project, rev: draftRev, prompt: z.string().min(1).max(MAX.prompt).optional().describe('What to build'), ...setUp, answers: z.array(z.strictObject({ id, value: z.string().max(MAX.briefAnswer) })).min(1).max(200).optional().describe('New text for answers in the brief, with ids from read_brief. Empty text takes an answer out') },
       description: 'Changes a project that isn’t built yet. Editing answers changes the project’s copy, never the client’s response.',
       label: () => 'Setting up the project',
       target: (args, { actor }) => {
@@ -96,11 +97,14 @@ export function projectTools(s: Services): AnyTool[] {
         return {
           title: `Change the setup of “${now.name}”?`, confirmLabel: 'Make the change',
           details: rows([
-            ...(args.name === undefined ? [] : [{ label: 'Name', value: args.name }]),
-            ...(args.prompt === undefined ? [] : [{ label: 'Request', value: args.prompt }]),
+            ...(args.name === undefined ? [] : [{ label: 'Name', value: args.name, before: now.name }]),
+            ...(args.prompt === undefined ? [] : [{ label: 'Request', value: args.prompt, before: now.brief.prompt }]),
             ...(args.response ? [{ label: 'Response', value: `${ask(s, actor, 'forms.submission', args.response).label}. Replaces the answers in the brief` }] : []),
-            ...(args.template ? [{ label: 'Template', value: versionName(actor, versionFor(actor, args.template)) }] : []),
-            ...(args.answers ?? []).map((a, i) => ({ label: `Answer ${i + 1}`, value: `${now.brief.answers.find((b) => b.id === a.id)?.label}: ${a.value || '(taken out)'}` })),
+            ...(args.template ? [{ label: 'Template', value: versionName(actor, versionFor(actor, args.template)), before: now.templateVersion ? versionName(actor, now.templateVersion) : '' }] : []),
+            ...(args.answers ?? []).map((a) => {
+              const old = now.brief.answers.find((b) => b.id === a.id)
+              return { label: `Answer: ${old?.label}`, value: a.value || '(taken out)', before: old?.value ?? '' }
+            }),
           ]),
         }
       },
@@ -128,6 +132,8 @@ export function projectTools(s: Services): AnyTool[] {
             { label: 'Template', value: versionName(actor, versionOf(now)) },
             { label: 'Brief', value: now.brief.answers.length ? `${plural(now.brief.answers.length, 'answer')}${now.clientName ? ` from ${now.clientName}` : ''}` : 'Only the request' },
             { label: 'Request', value: now.brief.prompt },
+            // A chat can edit the answers of a project it made without asking, so here they are.
+            ...(now.brief.answers.length ? [{ label: 'Answers', value: now.brief.answers.map((a) => `${a.label}\n${a.value}`).join('\n\n') }] : []),
             { label: 'After this', value: 'The brief can’t be changed any more' },
           ]),
         }
@@ -215,11 +221,11 @@ export function projectTools(s: Services): AnyTool[] {
 
   const changing = [
     defineTool({
-      name: 'rename_project', effect: 'write', input: { project, name: z.string().min(1).max(120) },
+      name: 'rename_project', effect: 'write', input: { project, name: z.string().min(1).max(MAX.projectName) },
       description: 'Changes a project’s name in Pageflow. The page and its link stay the same.',
       label: () => 'Renaming the project',
       target: (args, { actor }) => projectRef(get(actor, args.project)),
-      confirm: (args, { actor }) => ({ title: `Rename “${get(actor, args.project).name}”?`, confirmLabel: 'Rename', details: rows([{ label: 'New name', value: args.name }]) }),
+      confirm: (args, { actor }) => ({ title: `Rename “${get(actor, args.project).name}”?`, confirmLabel: 'Rename', details: rows([{ label: 'New name', value: args.name, before: get(actor, args.project).name }]) }),
       run: (args, { actor }) => output('Renamed.', about(ask(s, actor, 'projects.rename', args.project, args.name))),
     }),
     defineTool({
@@ -231,7 +237,7 @@ export function projectTools(s: Services): AnyTool[] {
         const now = get(actor, projectId)
         // A section that doesn't exist is found out before anyone is asked.
         applyChange(versionOf(now), now.content ?? versionOf(now).sample, change)
-        return { title: `Edit “${now.name}”?`, confirmLabel: 'Make the change', details: rows(changeDetails(change)) }
+        return { title: `Edit “${now.name}”?`, confirmLabel: 'Make the change', details: rows(changeDetails(versionOf(now), now.content, change)) }
       },
       run: ({ project: projectId, rev: seen, ...change }, scope) => {
         const { diff, ...result } = writePage(s, scope, { projectId, rev: seen, change, kind: 'request', summary: (d) => `Changed ${d.changed.join(', ') || 'the page'}` })
@@ -299,11 +305,11 @@ export function projectTools(s: Services): AnyTool[] {
       },
       confirm: (args, { actor }) => ({
         title: `Change the template only for “${get(actor, args.project).name}”?`, confirmLabel: 'Change template',
-        details: rows([{ label: 'Newer template versions', value: 'Won’t include this change' }, { label: 'Content', value: 'What still fits is kept' }, ...editDetails(args.edits)]),
+        details: rows([{ label: 'Newer template versions', value: 'Won’t include this change' }, { label: 'Content', value: 'What still fits is kept' }, ...editDetails(versionOf(get(actor, args.project)).files, args.edits)]),
       }),
       run: (args, { actor }) => {
         const { files } = versionOf(get(actor, args.project))
-        ask(s, actor, 'templates.createProjectVersion', args.project, applyEdits(files, args.edits))
+        ask(s, actor, 'templates.createProjectVersion', { projectId: args.project, baseVersionId: args.version, files: applyEdits(files, args.edits) })
         return edited(get(actor, args.project), 'Changed.')
       },
     }),

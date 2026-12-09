@@ -1,13 +1,13 @@
-import type { FormSummary, Submission } from '@pageflow/shared'
+import { MAX, type FormSummary, type SubmissionSummary } from '@pageflow/shared'
 import { useId } from 'react'
 import { useForms, useSubmissions } from '@/api/queries'
 import { plural } from '@/lib/format'
 import { LinkButton } from '@/ui/Button'
-import { useConfirm } from '@/ui/Dialog'
 import { Loaded, Notice, Skeleton, Time } from '@/ui/Feedback'
 import { Field, Select, Textarea } from '@/ui/Field'
-import { wasEdited } from './answers'
+import { tooLong } from '../auth/validate'
 import css from './setup.module.css'
+import { useReplaceAnswers } from './useReplaceAnswers'
 import type { SetupDraft } from './useSetupDraft'
 
 export function BriefStep({ draft, error }: { draft: SetupDraft; error: string | null }) {
@@ -15,7 +15,7 @@ export function BriefStep({ draft, error }: { draft: SetupDraft; error: string |
   return (
     <div className={css.columns}>
       <div className={css.main}>
-        <Field label="What should the page do?" error={error}>
+        <Field label="What should the page do?" error={tooLong(draft.prompt, MAX.prompt) ?? error}>
           {(p) => <Textarea {...p} rows={3} value={draft.prompt} onChange={(e) => draft.change({ prompt: e.target.value })} />}
         </Field>
         <section className={css.section} aria-labelledby="response-title">
@@ -36,6 +36,13 @@ function Responses({ forms, draft }: { forms: FormSummary[]; draft: SetupDraft }
   const newest = answered.toSorted((a, b) => (b.lastResponseAt ?? '').localeCompare(a.lastResponseAt ?? ''))[0]
   const form = answered.find((f) => f.id === draft.formId) ?? newest
   const submissions = useSubmissions(form?.id ?? null)
+  const mayReplace = useReplaceAnswers(draft)
+  const choose = async (patch: { formId: string } | { submissionId: string | null }) => {
+    // Without a response, another form leaves the details alone.
+    const keeps = 'formId' in patch && draft.submissionId === null
+    // Earlier edits belong to the response they were made in.
+    if ((keeps || (await mayReplace())) && (await draft.save())) void draft.save(patch)
+  }
   if (!form)
     return (
       <Notice action={<LinkButton to="/forms" size="sm">{forms.length ? 'Open forms' : 'Create a form'}</LinkButton>}>
@@ -47,37 +54,27 @@ function Responses({ forms, draft }: { forms: FormSummary[]; draft: SetupDraft }
       {answered.length > 1 && (
         <Field label="Form">
           {(p) => (
-            <Select {...p} value={form.id} onChange={(e) => void draft.save({ formId: e.target.value })}>
+            <Select {...p} value={form.id} onChange={(e) => void choose({ formId: e.target.value })}>
               {answered.map((f) => <option key={f.id} value={f.id}>{f.title} ({plural(f.responseCount, 'response')})</option>)}
             </Select>
           )}
         </Field>
       )}
       <Loaded query={submissions} loading={<ListSkeleton />}>
-        {(list) => <ResponseList submissions={list} draft={draft} />}
+        {(list) => <ResponseList submissions={list} chosen={draft.submissionId} onChoose={(submissionId) => void choose({ submissionId })} />}
       </Loaded>
     </>
   )
 }
 
-function ResponseList({ submissions, draft }: { submissions: Submission[]; draft: SetupDraft }) {
+function ResponseList({ submissions, chosen, onChoose }: { submissions: SubmissionSummary[]; chosen: string | null; onChoose: (submissionId: string | null) => void }) {
   const name = useId()
-  const confirm = useConfirm()
-  const choose = async (submissionId: string | null) => {
-    const current = submissions.find((s) => s.id === draft.submissionId)
-    if (current && !draft.copying && wasEdited(draft.answers, current)) {
-      const ok = await confirm({ title: 'Replace your edited answers?', body: `You changed the copy of ${current.label}’s answers in this project. Those changes will be lost.`, confirmLabel: 'Replace' })
-      if (!ok) return
-    }
-    // Earlier edits belong to the response they were made in.
-    if (await draft.save()) void draft.save({ submissionId })
-  }
   return (
     <fieldset className={css.responses}>
       <legend className="sr-only">Response</legend>
       {submissions.map((s) => (
         <label key={s.id}>
-          <input type="radio" name={name} checked={draft.submissionId === s.id} onChange={() => void choose(s.id)} />
+          <input type="radio" name={name} checked={chosen === s.id} onChange={() => onChoose(s.id)} />
           <span className={css.responseName}>{s.label}</span>
           <span className={css.responseMeta}>
             {s.usedByProjectIds.length > 0 && <>Used in {plural(s.usedByProjectIds.length, 'project')}, </>}
@@ -86,7 +83,7 @@ function ResponseList({ submissions, draft }: { submissions: Submission[]; draft
         </label>
       ))}
       <label>
-        <input type="radio" name={name} checked={draft.submissionId === null} onChange={() => void choose(null)} />
+        <input type="radio" name={name} checked={chosen === null} onChange={() => onChoose(null)} />
         <span className={css.responseName}>No response</span>
         <span className={css.responseMeta}>Description only</span>
       </label>

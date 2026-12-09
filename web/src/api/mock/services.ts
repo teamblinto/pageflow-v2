@@ -14,8 +14,11 @@ import {
   type ProjectSummary,
   type PublishInput,
   type Submission,
+  type SubmissionSummary,
   type TemplateDetail,
   type TemplateSummary,
+  type TemplateVersion,
+  type TemplateVersionSummary,
   type ThreadDetail,
   type ThreadSummary,
 } from '@pageflow/shared'
@@ -65,7 +68,7 @@ export function formDetail(db: Db, row: FormRow): FormDetail {
 }
 export const listForms = (db: Db) => newestFirst(alive(db.forms)).map((f) => formSummary(db, f))
 
-export function submissionView(db: Db, row: SubmissionRow): Submission {
+export function submissionView(db: Db, { requestKey: _requestKey, ...row }: SubmissionRow): Submission {
   const schema = db.formVersions.find((v) => v.id === row.formVersionId)?.schema
   if (!schema) throw new ApiError('not_found', 'This response doesn’t exist.')
   const firstAnswer = schema.fields.map((f) => row.answers[f.id]).find((v): v is string => typeof v === 'string' && v.trim() !== '')
@@ -76,8 +79,14 @@ export function submissionView(db: Db, row: SubmissionRow): Submission {
     usedByProjectIds: alive(db.projects).filter((p) => p.brief.submissionId === row.id).map((p) => p.id),
   }
 }
-export const listSubmissions = (db: Db, formId: Id) =>
-  db.submissions.filter((s) => s.formId === formId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((s) => submissionView(db, s))
+export const listSubmissions = (db: Db, formId: Id): SubmissionSummary[] =>
+  db.submissions
+    .filter((s) => s.formId === formId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((s) => {
+      const { schema: _schema, answers: _answers, ...summary } = submissionView(db, s)
+      return summary
+    })
 
 // ── Templates ─────────────────────────────────────────────────────────────
 
@@ -85,7 +94,10 @@ export const getTemplate = (db: Db, id: Id) => one(db.templates, id, 'template')
 const versionsOf = (db: Db, templateId: Id) =>
   db.templateVersions.filter((v) => v.templateId === templateId && !v.projectId).sort((a, b) => b.number - a.number)
 
+const versionSummary = ({ files: _files, manifest: _manifest, sample: _sample, ...summary }: TemplateVersion): TemplateVersionSummary => summary
+
 export function templateSummary(db: Db, row: TemplateRow): TemplateSummary {
+  const latest = versionsOf(db, row.id)[0]
   const versionIds = new Set(db.templateVersions.filter((v) => v.templateId === row.id).map((v) => v.id))
   return {
     id: row.id,
@@ -94,17 +106,15 @@ export function templateSummary(db: Db, row: TemplateRow): TemplateSummary {
     category: row.category,
     updatedAt: row.updatedAt,
     createdBy: row.createdBy,
-    latest: versionsOf(db, row.id)[0] ?? null,
+    latest: latest ? versionSummary(latest) : null,
     projectCount: alive(db.projects).filter((p) => p.templateVersionId && versionIds.has(p.templateVersionId)).length,
     hasDraft: row.draft !== null,
   }
 }
-export const templateDetail = (db: Db, row: TemplateRow): TemplateDetail => ({
-  ...templateSummary(db, row),
-  versions: versionsOf(db, row.id),
-  draft: row.draft,
-  draftRev: row.draftRev,
-})
+export function templateDetail(db: Db, row: TemplateRow): TemplateDetail {
+  const versions = versionsOf(db, row.id)
+  return { ...templateSummary(db, row), latest: versions[0] ?? null, versions: versions.map(versionSummary), draft: row.draft, draftRev: row.draftRev }
+}
 export const listTemplates = (db: Db) => newestFirst(alive(db.templates)).map((t) => templateSummary(db, t))
 
 // ── Projects ──────────────────────────────────────────────────────────────

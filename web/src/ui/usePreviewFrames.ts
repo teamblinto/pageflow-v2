@@ -1,5 +1,6 @@
 import { ApiError, type PreviewSource } from '@pageflow/shared'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from 'react'
+import { onReconnect } from '@/lib/reconnect'
 import { pageKey, previewUrl, takeTurn } from './previewLinks'
 
 /** From the script that `renderPage` adds. Template code can send the same, so nothing here is trusted. */
@@ -117,9 +118,7 @@ export function usePreviewFrames(source: PreviewSource, { root, queued = false, 
     setAttempt((n) => n + 1)
   }, [])
   useEffect(() => {
-    if (!problem) return
-    window.addEventListener('online', retry)
-    return () => window.removeEventListener('online', retry)
+    if (problem) return onReconnect(retry)
   }, [problem, retry])
   return { frames, shown, problem, loaded, retry }
 }

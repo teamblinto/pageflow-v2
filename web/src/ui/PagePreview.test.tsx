@@ -2,6 +2,7 @@ import { ApiError, type PreviewSource } from '@pageflow/shared'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '@/api'
+import { reconnected } from '@/lib/reconnect'
 import { PagePreview } from './PagePreview'
 import { takeTurn } from './previewLinks'
 
@@ -88,6 +89,18 @@ it('keeps the last page on screen when a new one can’t be made', async () => {
   await dispatch(new Event('online'))
   await ready(1)
   expect(shown()).toBe('about:blank#2')
+})
+
+it('loads by itself when the server is back', async () => {
+  create.mockRejectedValueOnce(new ApiError('network', 'Couldn’t reach the server.'))
+  render(ui(1))
+  await settle()
+  expect(screen.getByRole('alert').textContent).toContain('Couldn’t reach the server.')
+  act(reconnected)
+  await settle()
+  await ready(0)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(shown()).toBe('about:blank#1')
 })
 
 it('uses a link again until shortly before it expires', async () => {

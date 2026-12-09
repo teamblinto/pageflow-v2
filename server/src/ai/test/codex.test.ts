@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import * as net from 'node:net'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import { setup, tempDir, type TestContext } from '../../../test/helpers'
 import { createPolicy, EgressProxy } from '../../egress'
@@ -130,6 +130,11 @@ describe('with a stand-in for Codex', () => {
     expect(a.text).toBe('Let me look. It says two.')
     expect(b.text).toBe('{"jsonrpc":"2.0","result":{"decision":"decline"}}')
     expect(a.session).not.toBe(b.session)
+  })
+  test('what it writes when it crashes is logged without secrets', async () => {
+    const warn = vi.spyOn(t.log, 'warn')
+    await play('crash')
+    expect(warn).toHaveBeenCalledWith('Codex has ended', { exit: 3, stderr: 'refresh_token: "[token]" at [link]' })
   })
   test('a built-in tool, too many steps, a crash', async () => {
     expect((await play('shell')).outcome).toMatchObject({ status: 'failed', error: { code: 'provider', message: expect.stringContaining('commandExecution') as string } })

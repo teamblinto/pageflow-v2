@@ -92,3 +92,14 @@ it('drops a client that sends nonsense', async () => {
   socket.send('{"t":"watch","threadId":"../x"}')
   expect((await once(socket, 'close'))[0]).toBe(1008)
 })
+
+it('doesn’t wait for a client that is asleep when the server stops', async () => {
+  const [asleep, awake] = [await connect(t.member), await connect(t.owner)]
+  asleep.socket.pause()
+  const start = performance.now()
+  const closed = once(awake.socket, 'close')
+  await ws.close()
+  expect(performance.now() - start).toBeLessThan(3000)
+  expect((await closed)[0]).toBe(1001)
+  asleep.socket.terminate()
+})

@@ -7,6 +7,7 @@ import { MINUTE } from '../../util'
 import { run, start } from '../cli'
 import type { ConnectionState } from '../connection'
 import { childEnv } from '../env'
+import { hideSecrets } from '../secrets'
 import { CLAUDE_ENV } from './options'
 
 const LINK_WAIT_MS = 20_000
@@ -189,5 +190,3 @@ export class ClaudeAuth {
     return this.#cwd
   }
 }
-
-const hideSecrets = (text: string) => text.replace(/https?:\/\/\S+/g, '[link]').replace(/sk-ant-[\w-]+/g, '[token]')

@@ -12,6 +12,8 @@ interface Watched {
   listeners: Set<Listener>
   /** The last state from this connection. Null until its first snapshot. */
   thread: ThreadDetail | null
+  /** The server doesn't send this thread now. It can come back, for example with a restored project. */
+  gone: boolean
 }
 
 export interface SocketEvents {
@@ -70,7 +72,7 @@ export class LiveSocket {
   watch(threadId: Id, listener: Listener): () => void {
     let entry = this.#watched.get(threadId)
     if (!entry) {
-      entry = { listeners: new Set(), thread: null }
+      entry = { listeners: new Set(), thread: null, gone: false }
       this.#watched.set(threadId, entry)
       this.#send({ t: 'watch', threadId })
     }
@@ -163,10 +165,17 @@ export class LiveSocket {
   }
 
   #receive(message: ServerMessage): void {
-    if (message.t === 'change') this.on.change({ topic: message.topic, id: message.id })
+    if (message.t === 'change') {
+      this.on.change({ topic: message.topic, id: message.id })
+      if (message.topic === 'threads' || message.topic === 'projects') for (const [threadId, entry] of this.#watched) if (entry.gone) this.#send({ t: 'watch', threadId })
+    }
     else if (message.t === 'thread') this.#update(message.thread.id, () => message.thread)
     else if (message.t === 'live') this.#update(message.threadId, (thread) => thread && withLive(thread, message.message, message.run))
-    else if (message.t === 'gone' && this.#watched.delete(message.threadId)) {
+    else if (message.t === 'gone') {
+      const entry = this.#watched.get(message.threadId)
+      if (!entry || entry.gone) return
+      entry.gone = true
+      entry.thread = null
       // Whoever shows it asks for it again and learns why.
       this.on.change({ topic: 'threads', id: message.threadId })
     }
@@ -177,6 +186,7 @@ export class LiveSocket {
     const thread = entry && next(entry.thread)
     if (!thread) return
     entry.thread = thread
+    entry.gone = false
     for (const listener of [...entry.listeners]) listener(thread)
   }
 }

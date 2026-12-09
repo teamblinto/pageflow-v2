@@ -1,3 +1,4 @@
+import { MAX } from '@pageflow/shared'
 import { Link } from '@tanstack/react-router'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
@@ -67,6 +68,7 @@ export default function SignInPage({ next, problem }: { next: string; problem: s
               {...control}
               name="email"
               type="email"
+              maxLength={MAX.email}
               autoComplete="username"
               value={email}
               onChange={(e) => {

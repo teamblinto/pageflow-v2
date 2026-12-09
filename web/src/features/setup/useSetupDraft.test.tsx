@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '@/api'
 import { keys, useProject } from '@/api/queries'
+import { reconnected } from '@/lib/reconnect'
 import { useSetupDraft } from './useSetupDraft'
 
 vi.mock('@tanstack/react-router', () => ({ useBlocker: () => undefined }))
@@ -49,6 +50,15 @@ it('keeps what was typed when saving fails, and saves it the next time', async (
   await act(async () => expect(await draft.current.save({ prompt: 'Typed offline' })).toBe(false))
   expect([draft.current.prompt, draft.current.status]).toEqual(['Typed offline', 'failed'])
   await act(async () => expect(await draft.current.save()).toBe(true))
+  expect((await server()).brief.prompt).toBe('Typed offline')
+})
+
+it('saves what was typed as soon as the server is back', async () => {
+  const draft = await start()
+  updateDraft.mockRejectedValueOnce(new ApiError('network', 'Offline'))
+  await act(async () => void (await draft.current.save({ prompt: 'Typed offline' })))
+  act(reconnected)
+  await vi.waitFor(() => expect(draft.current.status).toBe('saved'))
   expect((await server()).brief.prompt).toBe('Typed offline')
 })
 

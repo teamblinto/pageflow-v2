@@ -4,6 +4,7 @@ import { useBlocker } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
 import { keys, storeSaved } from '@/api/queries'
+import { onReconnect } from '@/lib/reconnect'
 import { mergeDraft, type AnswersBase } from './mergeDraft'
 
 const DELAY = 600
@@ -11,6 +12,7 @@ const DELAY = 600
 const ATTEMPTS = 5
 
 export interface SetupDraft {
+  name: string
   prompt: string
   formId: Id | null
   submissionId: Id | null
@@ -115,6 +117,16 @@ export function useSetupDraft(project: ProjectDetail): SetupDraft {
     [save, store],
   )
   const changeAnswers = useCallback((update: (answers: BriefAnswer[]) => BriefAnswer[]) => change({ answers: update(now.current.answers ?? latest().brief.answers) }), [change, latest])
+  useEffect(
+    () =>
+      onReconnect(() => {
+        // A save that is still running may have started before that.
+        void queue.current.then(() => {
+          if (Object.keys(now.current).length) void save()
+        })
+      }),
+    [save],
+  )
   // Leaving right after typing still saves.
   useEffect(() => () => {
     if (Object.keys(now.current).length) void save()
@@ -123,10 +135,13 @@ export function useSetupDraft(project: ProjectDetail): SetupDraft {
 
   const pick = <T,>(value: T | undefined, saved: T): T => (value === undefined ? saved : value)
   const templateVersionId = pick(pending.templateVersionId, project.templateVersion?.id ?? null)
-  const submissionId = pick(pending.submissionId, brief.submissionId)
+  const formId = pick(pending.formId, brief.formId)
+  // Another form takes the response with it.
+  const submissionId = pick(pending.submissionId, formId === brief.formId ? brief.submissionId : null)
   return {
+    name: pending.name ?? project.name,
     prompt: pending.prompt ?? brief.prompt,
-    formId: pick(pending.formId, brief.formId),
+    formId,
     submissionId,
     answers: pending.answers ?? (submissionId === null && brief.submissionId !== null ? [] : brief.answers),
     templateVersionId,

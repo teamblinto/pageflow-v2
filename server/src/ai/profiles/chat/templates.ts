@@ -1,21 +1,21 @@
-import { ApiError, readTemplate, type Id, type TemplateDetail, type TemplateFiles, type TemplateIssue } from '@pageflow/shared'
-import { MAX_TEMPLATE_FILE } from '@pageflow/shared/rpc'
+import { ApiError, MAX, readTemplate, type Id, type TemplateDetail, type TemplateFiles, type TemplateIssue } from '@pageflow/shared'
 import { z } from 'zod'
 import type { Actor } from '../../../http/context'
 import { nestingChecked } from '../../../preview/pages'
 import type { Services } from '../../../services'
 import { defineTool, ToolError, type AnyTool } from '../../contract'
 import { ask, id, part, rev, templateRef } from '../access'
+import { rows } from '../details'
 import { viewPage } from '../page'
 import { pageLines } from '../slots'
-import { dataPart, day, output, plural, rows, untrusted } from '../text'
-import { applyEdits, editDetails, edits, file, FILE_NAMES, findText, readLines, sizes } from './source'
+import { dataPart, day, output, plural, untrusted } from '../text'
+import { applyEdits, editDetails, edits, file, fileDetails, FILE_NAMES, findText, readLines, sizes } from './source'
 
 const template = id.describe('Template id')
 const draftRev = rev.describe('Draft revision from read_template or your last change')
 const version = id.optional().describe('Version id. Default: the draft, or the newest version if there is none')
-const code = z.string().max(MAX_TEMPLATE_FILE)
-const details = { name: z.string().min(1).max(120), description: z.string().max(1000), category: z.string().max(60).describe('Such as Services, Product or Event') }
+const code = z.string().max(MAX.templateFile)
+const details = { name: z.string().min(1).max(MAX.templateName), description: z.string().max(MAX.templateDescription), category: z.string().max(MAX.templateCategory).describe('Such as Services, Product or Event') }
 const NO_FILES: TemplateFiles = { 'index.html': '', 'styles.css': '', 'script.js': '' }
 
 const MAX_ISSUES = 40
@@ -123,9 +123,8 @@ export function templateTools(s: Services): AnyTool[] {
       target: (args, { actor }) => templateRef(current(actor, args.template, args.rev)),
       confirm: (args, { actor }) => {
         const now = get(actor, args.template)
-        // A text that isn't there is found out before anyone is asked.
-        applyEdits(filesOf(now), args.edits)
-        return { title: `Edit the draft of “${now.name}”?`, confirmLabel: 'Make the change', details: rows(editDetails(args.edits)) }
+        // A text that isn't there is found out here, before anyone is asked.
+        return { title: `Edit the draft of “${now.name}”?`, confirmLabel: 'Make the change', details: rows(editDetails(filesOf(now), args.edits)) }
       },
       run: (args, { actor }) => {
         const files = applyEdits(filesOf(current(actor, args.template, args.rev)), args.edits)
@@ -137,7 +136,11 @@ export function templateTools(s: Services): AnyTool[] {
       description: 'Replaces a whole file of the draft. For small changes use edit_template.',
       label: (args) => `Writing ${args.file}`,
       target: (args, { actor }) => templateRef(current(actor, args.template, args.rev)),
-      confirm: (args, { actor }) => ({ title: `Replace ${args.file} in the draft of “${get(actor, args.template).name}”?`, confirmLabel: 'Replace file', details: rows([{ label: 'New content', value: args.content }]) }),
+      confirm: (args, { actor }) => {
+        const now = get(actor, args.template)
+        const changes = fileDetails(filesOf(now), { ...filesOf(now), [args.file]: args.content })
+        return { title: `Replace ${args.file} in the draft of “${now.name}”?`, confirmLabel: 'Replace file', details: rows(changes.length ? changes : [{ label: args.file, value: 'No difference' }]) }
+      },
       run: (args, { actor }) => {
         const files = { ...filesOf(current(actor, args.template, args.rev)), [args.file]: args.content }
         return saved(actor, ask(s, actor, 'templates.saveDraft', { templateId: args.template, rev: args.rev, files }), args.file)
@@ -151,7 +154,7 @@ export function templateTools(s: Services): AnyTool[] {
       confirm: ({ template: templateId, ...patch }, { actor }) => {
         const now = get(actor, templateId)
         const fields = [['Name', now.name, patch.name], ['Description', now.description, patch.description], ['Category', now.category, patch.category]] as const
-        return { title: `Change the details of “${now.name}”?`, confirmLabel: 'Make the change', details: rows(fields.flatMap(([label, from, to]) => (to === undefined ? [] : [{ label, value: `${from || '(empty)'} → ${to || '(empty)'}` }]))) }
+        return { title: `Change the details of “${now.name}”?`, confirmLabel: 'Make the change', details: rows(fields.flatMap(([label, from, to]) => (to === undefined ? [] : [{ label, value: to, before: from }]))) }
       },
       run: ({ template: templateId, ...patch }, { actor }) => {
         const now = ask(s, actor, 'templates.updateDetails', templateId, patch)
@@ -159,7 +162,7 @@ export function templateTools(s: Services): AnyTool[] {
       },
     }),
     defineTool({
-      name: 'publish_template', effect: 'publish', input: { template, rev: draftRev, notes: z.string().max(2000).describe('What changed, for the team') },
+      name: 'publish_template', effect: 'publish', input: { template, rev: draftRev, notes: z.string().max(MAX.versionNotes).describe('What changed, for the team') },
       description: 'Makes the draft a new version that projects can use. Always asks the member.',
       label: () => 'Publishing the template',
       target: (args, { actor }) => {
@@ -170,9 +173,10 @@ export function templateTools(s: Services): AnyTool[] {
       },
       confirm: (args, { actor }) => {
         const now = get(actor, args.template)
+        const changes = fileDetails(now.latest?.files ?? NO_FILES, filesOf(now))
         return {
           title: `Publish a new version of “${now.name}”?`, confirmLabel: 'Publish version',
-          details: rows([{ label: 'Version', value: String((now.latest?.number ?? 0) + 1) }, { label: 'Notes', value: args.notes }, { label: 'New projects', value: 'Can use this version' }, { label: 'Existing projects', value: 'Keep the version they have' }]),
+          details: rows([{ label: 'Version', value: String((now.latest?.number ?? 0) + 1) }, { label: 'Notes', value: args.notes }, { label: 'New projects', value: 'Can use this version' }, { label: 'Existing projects', value: 'Keep the version they have' }, ...(changes.length ? changes : [{ label: 'Files', value: `The same as version ${now.latest?.number}` }])]),
         }
       },
       run: (args, { actor }) => {

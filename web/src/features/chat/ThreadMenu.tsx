@@ -1,4 +1,4 @@
-import type { ThreadSummary } from '@pageflow/shared'
+import { MAX, type ThreadSummary } from '@pageflow/shared'
 import { Ellipsis, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/api'
@@ -59,7 +59,7 @@ function RenameForm({ thread, onDone }: { thread: Named; onDone: () => void }) {
         {(p) => (
           // Opening this dialog is a request to type.
           // eslint-disable-next-line jsx-a11y/no-autofocus
-          <Input {...p} autoFocus maxLength={80} value={title} onFocus={(e) => e.target.select()} onChange={(e) => { setTitle(e.target.value); setError(null) }} />
+          <Input {...p} autoFocus maxLength={MAX.chatTitle} value={title} onFocus={(e) => e.target.select()} onChange={(e) => { setTitle(e.target.value); setError(null) }} />
         )}
       </Field>
       <div>

@@ -1,16 +1,21 @@
-import type { FormDetail, FormSchema } from '@pageflow/shared'
+import { ApiError, type FormDetail, type FormSchema } from '@pageflow/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '@/api'
 import { keys, storeSaved } from '@/api/queries'
 import { surviveLostAnswer } from '@/lib/lostAnswer'
+import { onReconnect } from '@/lib/reconnect'
 import { same } from '@/lib/same'
 import { useToast } from '@/ui/Toast'
 import { DraftStore } from './draftStore'
+import { limitProblem } from './schema'
 
 /** Drafts that are open, or were left before they could be saved. */
 const drafts = new Map<string, DraftStore>()
+onReconnect(() => {
+  for (const [id, store] of drafts) void store.retry().then((saved) => saved && !store.watched && drafts.delete(id))
+})
 
 export function useDraft(form: FormDetail) {
   const { id } = form
@@ -26,6 +31,8 @@ export function useDraft(form: FormDetail) {
       has: (now, draft) => same(now.draft, draft),
     })
     return new DraftStore(form, async ({ rev, draft }) => {
+      const problem = limitProblem(draft)
+      if (problem) throw new ApiError('invalid', problem)
       const saved = await save(rev, draft)
       storeSaved(client, keys.form(id), saved)
       return saved

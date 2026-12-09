@@ -3,7 +3,7 @@ import { assertOwner, type Actor } from '../http/context'
 import { invalid } from '../http/errors'
 import type { Api, Core } from '../services'
 import type { AiProvider } from './contract'
-import type { Providers } from './providers'
+import { SAVED, type Providers } from './providers'
 import type { RunQueue } from './queue'
 import type { AiStore } from './store'
 
@@ -58,7 +58,7 @@ export function createAiService(s: Core, { store, queue, providers }: { store: A
     disconnect: async (actor, id) => {
       assertOwner(actor)
       const provider = providers.get(id)
-      queue.stopProvider(id, new ApiError('ai_unavailable', `${provider.name} was disconnected.`))
+      queue.stopProvider(id, new ApiError('ai_unavailable', `${provider.name} was disconnected, so this reply was stopped. ${SAVED}`))
       await provider.signOut()
       db.tx(() => {
         audit.record(actor.userId, 'ai.disconnected', { kind: 'ai', id })

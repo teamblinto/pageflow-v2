@@ -186,6 +186,7 @@ export interface Services extends Core {
 
 export function createCore(o: { config: Config; log: Logger; db: Db; cleanStart?: boolean; providers?: AiProvider[] | null }): Core {
   const { config, log, db } = o
+  db.onError = (err) => log.error('something after a commit failed', { err })
   return {
     config,
     log,

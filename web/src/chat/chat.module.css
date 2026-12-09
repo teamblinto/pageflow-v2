@@ -229,3 +229,53 @@
     display: none;
   }
 }
+.tooLong {
+  padding: var(--s1) 1rem;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+.once {
+  display: grid;
+  gap: var(--s2);
+}
+.once > div {
+  display: flex;
+  gap: var(--s2);
+}
+.prose pre {
+  overflow-x: auto;
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  font: 0.9em/1.5 var(--mono);
+}
+.prose pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+.tableBox {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.tableBox table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  /* Columns keep a readable width. The box scrolls instead. */
+  overflow-wrap: normal;
+}
+.tableBox :is(th, td) {
+  min-width: 6rem;
+  max-width: 20rem;
+  padding: var(--s2) var(--s4) var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.tableBox th {
+  font-weight: 600;
+}
+.linkSite {
+  color: var(--ink-3);
+}

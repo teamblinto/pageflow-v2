@@ -3,7 +3,7 @@ import { ApiError } from '@pageflow/shared'
 import { Hono, type Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { AppEnv } from '../http/context'
-import { LIMITS } from '../http/security'
+import { LIMITS, network } from '../http/security'
 import { acceptInvite, openInvite } from '../members/invites'
 import type { Services } from '../services'
 import { MINUTE, errorText, randomToken, safeEqual } from '../util'
@@ -189,7 +189,7 @@ export function googleRoutes(s: Services, fetcher: Fetch): Hono<AppEnv> {
     if (!flow || !safeEqual(state, flow.state)) return back(c, null, 'google_expired')
     if (error === 'access_denied') return back(c, flow, 'google_cancelled')
     try {
-      s.limiter.take(`google:${rc.ip}`, LIMITS.auth)
+      s.limiter.take(`google:${network(rc.ip)}`, LIMITS.auth)
       if (!code) throw new GoogleError('google_failed', 'Google sent no code')
       const user = signIn(flow, await identify(flow, code))
       // The invite page says by itself why an invite can't be used.

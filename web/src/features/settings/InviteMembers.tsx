@@ -1,4 +1,4 @@
-import type { Invite } from '@pageflow/shared'
+import { MAX, type Invite } from '@pageflow/shared'
 import { useRef, useState, type ReactNode, type SubmitEvent } from 'react'
 import { api } from '@/api'
 import { useAction, useInvites } from '@/api/queries'
@@ -43,6 +43,7 @@ export function InviteMembers({ children }: { children: ReactNode }) {
                 {...control}
                 name="email"
                 type="email"
+                maxLength={MAX.email}
                 autoComplete="off"
                 placeholder="name@studio.com"
                 value={email}
@@ -64,8 +65,8 @@ export function InviteMembers({ children }: { children: ReactNode }) {
         open={link !== null}
         onClose={() => setLink(null)}
         lightDismiss={false}
-        title="Send this invite link"
-        description={<>It lets {link?.invite.email} join, works once and expires in 7 days. Copy it now: it won’t be shown again.</>}
+        title="Invite created"
+        description={<>We’re emailing this link to {link?.invite.email}. You can also send it yourself: copy it now, because it won’t be shown again. It works once and expires in 7 days.</>}
         footer={
           <>
             <Button onClick={() => setLink(null)}>Done</Button>

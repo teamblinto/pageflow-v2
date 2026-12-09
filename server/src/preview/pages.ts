@@ -2,8 +2,11 @@ import { ApiError, readTemplate, renderPage, type Id, type PageContent, type Pre
 import { attr, parseDocument, walk } from '@pageflow/shared/dom'
 import { notFound } from '../http/errors'
 import type { Services } from '../services'
+import { nestingChecked } from '../templates/fit'
 import { MINUTE, randomToken } from '../util'
 import { HeldPages, RecentCache } from './cache'
+
+export { nestingChecked }
 
 /** How long a signed address works. An open page keeps working after that. */
 export const SIGNED_MS = 10 * MINUTE
@@ -20,16 +23,6 @@ export function mediaIn(html: string, base: string): string[] {
     if (src?.startsWith(base)) names.add(src.slice(base.length))
   })
   return [...names]
-}
-
-/** Runs template code through a parser that calls itself for every level. */
-export function nestingChecked<T>(render: () => T): T {
-  try {
-    return render()
-  } catch (e) {
-    if (e instanceof RangeError) throw new ApiError('invalid', 'The HTML has too many elements inside each other.')
-    throw e
-  }
 }
 
 interface Rendered {

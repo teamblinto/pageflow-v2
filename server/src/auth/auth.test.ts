@@ -6,7 +6,8 @@ import type { BusEvent } from '../bus'
 import type { Mailer, Services } from '../services'
 import { HOUR, isoIn } from '../util'
 import { hashPassword, verifyPassword } from './passwords'
-import { Throttle, network } from './throttle'
+import { network } from '../http/security'
+import { Throttle } from './throttle'
 import { OneTimeTokens } from './tokens'
 
 type Mail = Parameters<Mailer['send']>[0]

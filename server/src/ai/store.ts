@@ -88,6 +88,22 @@ const LABELS: Record<AssetRef['kind'], string> = {
   submission: 'SELECT s.label FROM submissions s JOIN forms f ON f.id = s.form_id WHERE s.id = ? AND f.deleted_at IS NULL',
 }
 
+/** Adds runs that are about to be deleted to what the owner's usage table counts. */
+function keepCounts(db: Db, where: string, id: Id): void {
+  const gone = db.all<{ user: Id; runs: number; last: IsoDate }>(`SELECT started_by AS user, count(*) AS runs, max(started_at) AS last FROM runs WHERE ${where} GROUP BY started_by`, id)
+  if (gone.length === 0) return
+  const kept = db.setting<DeletedRuns>(DELETED_RUNS) ?? {}
+  for (const r of gone) {
+    const old = kept[r.user]
+    kept[r.user] = { runs: r.runs + (old?.runs ?? 0), lastRunAt: old && old.lastRunAt > r.last ? old.lastRunAt : r.last }
+  }
+  db.setSetting(DELETED_RUNS, kept)
+}
+/** Call it once, in the transaction that deletes a project for good and before its threads are gone. */
+export function keepRunCounts(db: Db, projectId: Id): void {
+  keepCounts(db, 'thread_id IN (SELECT id FROM threads WHERE project_id = ?)', projectId)
+}
+
 /** Rows of threads, runs, messages and confirmations. Rules live in the queue and the threads service. */
 export class AiStore {
   constructor(private readonly db: Db) {}
@@ -142,12 +158,7 @@ export class AiStore {
   }
   /** Messages, runs and everything else go with it. The owner's usage table keeps counting the runs. */
   deleteThread(id: Id): void {
-    const kept = this.db.setting<DeletedRuns>(DELETED_RUNS) ?? {}
-    for (const r of this.db.all<{ user: Id; runs: number; last: IsoDate }>('SELECT started_by AS user, count(*) AS runs, max(started_at) AS last FROM runs WHERE thread_id = ? GROUP BY started_by', id)) {
-      const old = kept[r.user]
-      kept[r.user] = { runs: r.runs + (old?.runs ?? 0), lastRunAt: old && old.lastRunAt > r.last ? old.lastRunAt : r.last }
-    }
-    this.db.setSetting(DELETED_RUNS, kept)
+    keepCounts(this.db, 'thread_id = ?', id)
     this.db.run('DELETE FROM threads WHERE id = ?', id)
   }
 
@@ -182,6 +193,12 @@ export class AiStore {
   /** Oldest first. */
   activeRuns(): (Run & { attempts: number })[] {
     return this.db.all<RunRow>(`SELECT * FROM runs WHERE status IN ${ACTIVE} ORDER BY rowid`).map((r) => ({ ...toRun(r), attempts: r.attempts }))
+  }
+  /** The last runs of projects that still say `building` although nothing works on them. */
+  unsettledBuilds(): Run[] {
+    return this.db
+      .all<{ id: Id }>(`SELECT t.id FROM threads t JOIN projects p ON p.id = t.project_id WHERE p.status = 'building' AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.thread_id = t.id AND r.status IN ${ACTIVE})`)
+      .flatMap((t) => this.lastRun(t.id) ?? [])
   }
   queuedRuns(): Run[] {
     return this.db.all<RunRow>("SELECT * FROM runs WHERE status = 'queued' ORDER BY rowid").map(toRun)

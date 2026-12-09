@@ -141,6 +141,8 @@ export interface Submission {
   createdAt: IsoDate
   usedByProjectIds: Id[]
 }
+/** In lists. One answer can be 20,000 characters, so they are read one response at a time. */
+export type SubmissionSummary = Omit<Submission, 'schema' | 'answers'>
 
 export interface PublicForm {
   publicId: string
@@ -165,6 +167,8 @@ export interface SlotDef {
   type: SlotType
   label: string
   section: string | null
+  /** Other sections that show the same value. Null is outside every section. */
+  alsoIn?: (string | null)[]
   required: boolean
   /** text and rich: characters */
   maxLength?: number
@@ -234,6 +238,8 @@ export interface TemplateVersion {
   /** Set when this version exists for one project only. */
   projectId: Id | null
 }
+/** In lists. The files can be megabytes. */
+export type TemplateVersionSummary = Omit<TemplateVersion, 'files' | 'manifest' | 'sample'>
 
 export interface TemplateSummary {
   id: Id
@@ -242,7 +248,7 @@ export interface TemplateSummary {
   category: string
   updatedAt: IsoDate
   createdBy: Id
-  latest: TemplateVersion | null
+  latest: TemplateVersionSummary | null
   projectCount: number
   hasDraft: boolean
 }
@@ -254,7 +260,9 @@ export interface TemplateDraft {
 }
 
 export interface TemplateDetail extends TemplateSummary {
-  versions: TemplateVersion[]
+  latest: TemplateVersion | null
+  /** Newest first, with `latest`. */
+  versions: TemplateVersionSummary[]
   draft: TemplateDraft | null
   /** Goes up whenever the draft is saved, discarded or published. */
   draftRev: number
@@ -432,6 +440,8 @@ export interface ToolPart {
   detail: string
   status: ToolStatus
   target: AssetRef | null
+  /** A secret address for the member, such as a new share link. It is never stored, so it is gone after a few minutes. */
+  once?: string
 }
 export interface RevisionPart {
   type: 'revision'
@@ -445,7 +455,8 @@ export interface ConfirmationPart {
   title: string
   confirmLabel: string
   target: AssetRef
-  details: { label: string; value: string }[]
+  /** Everything that would happen, in full. `before` is the text that `value` replaces. */
+  details: { label: string; value: string; before?: string }[]
   status: 'pending' | 'approved' | 'declined' | 'expired'
   expiresAt: IsoDate
   decidedBy: Id | null

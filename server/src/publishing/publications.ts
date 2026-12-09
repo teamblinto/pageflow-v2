@@ -3,6 +3,7 @@ import type { Id } from '@pageflow/shared'
 import { attr, parseDocument, textOf, walk } from '@pageflow/shared/dom'
 import { RecentCache } from '../preview/cache'
 import type { Services } from '../services'
+import { nestingChecked } from '../templates/fit'
 
 /** Where a published page finds its files on the public host. The private host puts a signed address there instead. */
 export const publicationBase = (id: Id): string => `/_p/${id}/`
@@ -40,7 +41,7 @@ export class Publications {
     if (!row) throw new Error(`Publication ${id} is live but doesn’t exist.`)
     const inlineScripts = new Set<string>()
     const formTargets = new Set<string>()
-    walk(parseDocument(row.html), (el) => {
+    walk(nestingChecked(() => parseDocument(row.html)), (el) => {
       if (el.tagName === 'script' && attr(el, 'src') === null) inlineScripts.add(`'sha256-${createHash('sha256').update(textOf(el)).digest('base64')}'`)
       for (const action of [el.tagName === 'form' ? attr(el, 'action') : null, attr(el, 'formaction')]) {
         const target = formTarget(action)

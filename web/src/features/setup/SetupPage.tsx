@@ -1,4 +1,4 @@
-import type { ProjectDetail, SetupStep } from '@pageflow/shared'
+import { MAX, type ProjectDetail, type SetupStep } from '@pageflow/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { X } from 'lucide-react'
@@ -9,6 +9,7 @@ import { AiNotice, useAiProblem } from '@/chat/aiProblem'
 import { useTitle } from '@/lib/useTitle'
 import { Button, LinkButton } from '@/ui/Button'
 import { ErrorState, Loaded, Skeleton } from '@/ui/Feedback'
+import { tooLong } from '../auth/validate'
 import { BriefStep } from './BriefStep'
 import { ReviewStep } from './ReviewStep'
 import css from './setup.module.css'
@@ -58,7 +59,7 @@ function Setup({ project, step }: { project: ProjectDetail; step: SetupStep }) {
   const index = STEPS.findIndex((s) => s.key === shown)
   const current = STEPS[index]
   const missing: Record<SetupStep, string | null> = {
-    brief: draft.prompt.trim() ? null : 'Describe the page in a sentence or two.',
+    brief: draft.prompt.trim() ? tooLong(draft.prompt, MAX.prompt) : 'Describe the page in a sentence or two.',
     template: draft.templateVersionId ? null : 'Choose a template to continue.',
     review: null,
   }

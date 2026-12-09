@@ -1,10 +1,11 @@
 import type { ApiError } from '@pageflow/shared'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Check, Copy } from 'lucide-react'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { use, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { cx } from '@/lib/cx'
 import { formatDateTime, initials, timeAgo } from '@/lib/format'
 import { Button } from './Button'
+import { Deleted, InHidden } from './deleted'
 import css from './display.module.css'
 
 export const Spinner = ({ label }: { label?: string }) => (
@@ -46,30 +47,62 @@ interface ErrorProps {
   title?: string
   action?: ReactNode
 }
-export const ErrorState = ({ error, onRetry, title, action }: ErrorProps) => (
-  <div className={css.empty} role="alert">
-    <h2>{title ?? (error?.code === 'not_found' ? 'Nothing here' : 'This didn’t load')}</h2>
-    <p>{error?.message ?? 'Something went wrong.'}</p>
-    <div className={css.emptyAction}>{action ?? (onRetry && error?.code !== 'not_found' && <Button onClick={onRetry}>Try again</Button>)}</div>
-  </div>
-)
+export function ErrorState({ error, onRetry, title, action }: ErrorProps) {
+  const deleted = use(Deleted)
+  if (deleted)
+    return (
+      <div className={css.empty} role="alert">
+        <h2>This was deleted</h2>
+        <p>Someone deleted it while you had it open, so nothing more can be saved. Text you typed is still here to copy.</p>
+        <div className={css.emptyAction}>
+          {action}
+          <Button variant={action ? 'ghost' : 'secondary'} onClick={deleted.showAnyway}>Show what was open</Button>
+        </div>
+      </div>
+    )
+  return (
+    <div className={css.empty} role="alert">
+      <h2>{title ?? (error?.code === 'not_found' ? 'Nothing here' : 'This didn’t load')}</h2>
+      <p>{error?.message ?? 'Something went wrong.'}</p>
+      <div className={css.emptyAction}>{action ?? (onRetry && error?.code !== 'not_found' && <Button onClick={onRetry}>Try again</Button>)}</div>
+    </div>
+  )
+}
 
 interface LoadedProps<T> {
   query: UseQueryResult<T, ApiError>
   loading: ReactNode
-  /** Replaces the default error view. */
+  /** Replaces the default error view. For whole screens: when theirs is deleted, what was typed there is kept behind this. */
   error?: (error: ApiError) => ReactNode
   children: (data: T) => ReactNode
 }
-/** Chooses between loading, error and content. Keeps showing data when a refetch fails. */
+/** Chooses between loading, error and content. Keeps showing data when a refetch fails, unless it was deleted. */
 export function Loaded<T>({ query, loading, error, children }: LoadedProps<T>) {
-  if (query.data !== undefined) return children(query.data)
+  const deleted = query.error?.code === 'not_found' ? query.error : null
+  if (query.data !== undefined && error) return <Screen deleted={deleted && error(deleted)}>{children(query.data)}</Screen>
+  if (query.data !== undefined && !deleted) return children(query.data)
   if (query.error) return error ? error(query.error) : <ErrorState error={query.error} onRetry={() => void query.refetch()} />
   return (
     <div aria-busy="true" role="status">
       <span className="sr-only">Loading</span>
       {loading}
     </div>
+  )
+}
+
+/** Hides a deleted screen instead of removing it, so unsaved text isn't lost and comes back if the item is restored. */
+function Screen({ deleted, children }: { deleted: ReactNode; children: ReactNode }) {
+  const [shown, setShown] = useState(false)
+  if (!deleted && shown) setShown(false)
+  const hidden = Boolean(deleted) && !shown
+  return (
+    <>
+      {hidden && <Deleted value={{ showAnyway: () => setShown(true) }}>{deleted}</Deleted>}
+      {shown && <p className={css.deletedBar} role="status">This was deleted. Copy what you need: nothing here can be saved.</p>}
+      <div key="content" className={css.screen} hidden={hidden}>
+        <InHidden value={hidden}>{children}</InHidden>
+      </div>
+    </>
   )
 }
 

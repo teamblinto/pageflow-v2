@@ -20,7 +20,8 @@ export interface ToolHost {
   mayChange: (ref: AssetRef) => boolean
   ask: (tool: string, args: unknown, card: Card) => Promise<Answer>
   startTool: (part: Pick<ToolPart, 'label' | 'detail' | 'target'>) => Id
-  endTool: (id: Id, patch: Partial<ToolPart> & Pick<ToolPart, 'status'>) => void
+  /** `once` is for the member alone and must not be stored. */
+  endTool: (id: Id, patch: Partial<Omit<ToolPart, 'once'>> & Pick<ToolPart, 'status'>, once?: string) => void
   event: (type: string, data: Record<string, unknown>) => void
   signal: AbortSignal
   log: Logger
@@ -113,7 +114,7 @@ export function bindTools(tools: readonly AnyTool[], host: ToolHost): BoundTool[
       if (host.signal.aborted) return refuse(ENDED)
       part = host.startTool({ label, detail: '', target: null })
       const output: ToolOutput = await tool.run(go.args, go.scope)
-      host.endTool(part, { status: 'done', detail: output.detail ?? '', target: output.target ?? null })
+      host.endTool(part, { status: 'done', detail: output.detail ?? '', target: output.target ?? null }, output.once)
       done(true, output.detail ?? '')
       return { content: boundContent(output.content), isError: false }
     } catch (err) {

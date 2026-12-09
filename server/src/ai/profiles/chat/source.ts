@@ -1,7 +1,7 @@
-import { ApiError, type TemplateFileName, type TemplateFiles } from '@pageflow/shared'
-import { MAX_TEMPLATE_FILE } from '@pageflow/shared/rpc'
+import { ApiError, MAX, type TemplateFileName, type TemplateFiles } from '@pageflow/shared'
 import { z } from 'zod'
 import { ToolError } from '../../contract'
+import { changedLines, type Detail } from '../details'
 import { PART } from '../text'
 
 /** Reading and changing parts of template files, which can be far larger than what a model can take. */
@@ -70,9 +70,10 @@ function count(text: string, find: string): number {
   // Overlapping ones are two places as well.
   return at < 0 ? 0 : text.lastIndexOf(find) === at ? 1 : Math.max(2, text.split(find).length - 1)
 }
-/** One after another, and all or nothing. Every text must be there exactly once, so an edit can't land in the wrong place. */
-export function applyEdits(files: TemplateFiles, list: Edit[]): TemplateFiles {
+/** One after another, and all or nothing. Every text must be there exactly once, so an edit can't land in the wrong place. `details` is for the question before it. */
+function edit(files: TemplateFiles, list: Edit[]): { files: TemplateFiles; details: Detail[] } {
   const next = { ...files }
+  const details: Detail[] = []
   const problems: Record<string, string> = {}
   for (const [i, edit] of list.entries()) {
     const text = next[edit.file]
@@ -81,14 +82,17 @@ export function applyEdits(files: TemplateFiles, list: Edit[]): TemplateFiles {
     const [find, replace] = [edit.find, edit.replace].map((t) => (windows ? t.replace(/\r?\n/g, '\r\n') : t)) as [string, string]
     const found = count(text, find)
     const at = text.indexOf(find)
-    if (found === 1) next[edit.file] = text.slice(0, at) + replace + text.slice(at + find.length)
-    else problems[`edit ${i + 1}`] = found === 0 ? `This text isn’t in ${edit.file}. It has to match exactly, with every space.` : `This text is in ${edit.file} ${found} times. Include more of what is around it.`
+    if (found === 1) {
+      next[edit.file] = text.slice(0, at) + replace + text.slice(at + find.length)
+      details.push(changedLines(list.length > 1 ? `Change ${i + 1}, ${edit.file}` : edit.file, find, replace, linesOf(text.slice(0, at)).length) ?? { label: `Change ${i + 1}, ${edit.file}`, value: 'No difference' })
+    } else problems[`edit ${i + 1}`] = found === 0 ? `This text isn’t in ${edit.file}. It has to match exactly, with every space.` : `This text is in ${edit.file} ${found} times. Include more of what is around it.`
   }
   if (Object.keys(problems).length) throw new ApiError('invalid', 'Nothing was changed, because not every text was found exactly once.', problems)
-  const large = FILE_NAMES.find((name) => next[name].length > MAX_TEMPLATE_FILE)
-  if (large) throw new ToolError(`${large} can have up to ${MAX_TEMPLATE_FILE} characters.`)
-  return next
+  const large = FILE_NAMES.find((name) => next[name].length > MAX.templateFile)
+  if (large) throw new ToolError(`${large} can have up to ${MAX.templateFile} characters.`)
+  return { files: next, details }
 }
-/** For the question before a change. */
-export const editDetails = (list: Edit[]) =>
-  list.map((e, i) => ({ label: `${e.file}${list.length > 1 ? `, change ${i + 1}` : ''}`, value: `“${e.find}” becomes ${e.replace ? `“${e.replace}”` : 'nothing'}` }))
+export const applyEdits = (files: TemplateFiles, list: Edit[]) => edit(files, list).files
+export const editDetails = (files: TemplateFiles, list: Edit[]) => edit(files, list).details
+/** What differs between two versions of a template. */
+export const fileDetails = (before: TemplateFiles, after: TemplateFiles) => FILE_NAMES.flatMap((name) => changedLines(name, before[name], after[name]) ?? [])

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { call } from '../../../test/helpers'
 import { saveWorkspaceSettings } from '../../members/settings'
 import { nowIso } from '../../util'
+import { keepRunCounts } from '../store'
 import { chatTitle } from '../threads'
 import { addProject, setupAi, textOf, type AiTest } from './helpers'
 
@@ -107,6 +108,21 @@ describe('projects', () => {
     expect(t.threads.snapshot(t.owner, id).title).toBe('Renamed')
     expect(events).toContainEqual({ kind: 'change', topic: 'projects', id: project.id, to: null })
   })
+  test('that are purged still count as usage', async () => {
+    const { project, id } = open()
+    await t.settled(id)
+    await t.threads.send(t.member, id, { text: 'shorter', ...opus })
+    await t.settled(id)
+    await t.settled(t.ask('chat').id)
+    const before = await t.ai.usage(t.owner)
+    expect(before.map((u) => u.runs)).toEqual([2, 1])
+    t.db.tx(() => {
+      keepRunCounts(t.db, project.id)
+      t.db.run('DELETE FROM projects WHERE id = ?', project.id)
+    })
+    expect(t.db.all('SELECT 1 FROM runs')).toHaveLength(1)
+    expect(await t.ai.usage(t.owner)).toEqual(before)
+  })
   test('can have one without a first message', () => {
     const { id } = open(null)
     expect(t.threads.snapshot(t.owner, id)).toMatchObject({ messages: [], lastRun: null })
@@ -150,9 +166,8 @@ test('a removed member’s runs stop', async () => {
 describe('connections', () => {
   const at = '2030-05-06T14:30:00.000Z'
   test.each([
-    [{ status: 'expired' }, 'ai_unavailable', 'The Claude sign-in has expired. Reconnect it in Settings.'],
-    [{ status: 'limited', resetsAt: at }, 'ai_limit', 'The Claude plan limit is reached. It resets on 6 May at 14:30 UTC.'],
-    [{ status: 'limited' }, 'ai_limit', 'The Claude plan limit is reached. It resets later.'],
+    [{ status: 'expired' }, 'ai_unavailable', 'The Claude sign-in has expired. You can use Claude again once it is reconnected.'],
+    [{ status: 'limited', resetsAt: at }, 'ai_limit', 'The Claude plan limit is reached. You can use Claude again when the limit resets.'],
     [{ status: 'disconnected' }, 'ai_unavailable', 'Claude isn’t connected. The owner can connect it in Settings.'],
   ] as const)('%o', async (state, code, message) => {
     t.fake.setConnection(state)
@@ -184,7 +199,7 @@ describe('connections', () => {
     t.fake.script = (turn) => turn.sleep(60_000)
     const { id } = t.ask('go')
     await t.ai.disconnect(t.owner, 'claude')
-    expect(t.threads.snapshot(t.owner, id).lastRun).toMatchObject({ status: 'stopped', error: { message: 'Claude was disconnected.' } })
+    expect(t.threads.snapshot(t.owner, id).lastRun).toMatchObject({ status: 'stopped', error: { message: 'Claude was disconnected, so this reply was stopped. Everything done so far is saved.' } })
     expect((await t.ai.connections(t.member)).map((c) => c.status)).toEqual(['disconnected', 'connected'])
     expect(t.db.all<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'ai.%'").map((x) => x.action)).toEqual(['ai.connected', 'ai.connected', 'ai.connected', 'ai.disconnected'])
     expect(JSON.stringify(t.db.all('SELECT data FROM audit_log'))).not.toContain('sk-ant')

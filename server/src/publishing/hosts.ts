@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
+import { getCookie, setCookie } from 'hono/cookie'
 import type { AppEnv } from '../http/context'
 import { previewPages } from '../preview/pages'
 import type { Services } from '../services'
@@ -46,7 +47,11 @@ export function publicPages(s: Services): Hono<AppEnv> {
   return app
 }
 
-/** Everything on the private page host: signed addresses in a sandbox, for previews and private pages. No cookies. */
+/**
+ * Everything on the private page host: signed addresses in a sandbox, for previews and private
+ * pages. The only cookie is a guest's own share link, so that a page can be loaded again after
+ * its address has expired. Pages can't read it: it is HttpOnly and they have no origin.
+ */
 export function privatePages(s: Services): Hono<AppEnv> {
   const { private: site, app: appSite } = s.config
   const links = new PageLinks(s)
@@ -54,6 +59,7 @@ export function privatePages(s: Services): Hono<AppEnv> {
   const signed = new SignedPages(s, links)
   const previews = previewPages(s)
   const app = new Hono<AppEnv>({ strict: false })
+  const shareCookie = `${s.config.secureCookies ? '__Secure-' : ''}pageflow-share`
   // The app may frame this one, so a preview that has expired shows words instead of a browser error.
   const refuse = (c: Context<AppEnv>) => unavailable(c, { frameAncestors: appSite.origin })
   // Scripts of type module and images with `crossorigin` need this in a document without an origin.
@@ -94,9 +100,13 @@ export function privatePages(s: Services): Hono<AppEnv> {
     if (!SLUG.test(slug)) return refuse(c)
     const page = links.live(slug)
     if (page?.visibility === 'public') return go(c, links.url(page))
-    const token = c.req.query('share')
-    const share = page && token ? links.shareByToken(token) : null
-    if (page && share?.project_id === page.projectId) return go(c, signed.url(page, { share: share.id }, Date.parse(share.expires_at) - Date.now()))
+    for (const token of page ? [c.req.query('share'), getCookie(c, shareCookie)] : []) {
+      const share = token ? links.shareByToken(token) : null
+      if (!token || !page || share?.project_id !== page.projectId) continue
+      // Under the page's current link, which is where its signed address leads back to.
+      setCookie(c, shareCookie, token, { path: `/${page.slug}`, secure: s.config.secureCookies, httpOnly: true, sameSite: 'Lax', expires: new Date(share.expires_at) })
+      return go(c, signed.url(page, { share: share.id }, Date.parse(share.expires_at) - Date.now()))
+    }
     // Only the app knows who is signed in. Missing pages go the same way, so this says nothing.
     return go(c, `${appSite.origin}/open/${slug}`)
   })

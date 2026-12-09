@@ -1,4 +1,5 @@
 import { ApiError, type FileAnswer, type Id } from '@pageflow/shared'
+import { network } from '../http/security'
 import { removeVisitorFiles } from '../media/store'
 import type { MediaFile, Services } from '../services'
 import { DAY, isoIn, newId, nowIso } from '../util'
@@ -14,6 +15,9 @@ const KEEP_WAITING = DAY
 /** Files of one form that nobody has sent yet. */
 const MAX_WAITING = 500
 const MAX_WAITING_BYTES = 500 * 1024 * 1024
+/** Per day and network. Even two days' worth leaves most of a form's waiting room to others. */
+const DAILY_FILES = 100
+const DAILY_BYTES = 150 * 1024 * 1024
 const ADDRESS = /^\/media\/([0-9a-f]{64}\.[a-z]+)#([\w-]{1,80})$/
 
 /** Throws when this form takes no files right now. */
@@ -32,7 +36,7 @@ export function formForUpload(s: Services, publicId: string): Id {
 export function cleanFileName(name: string, stored: string): string {
   const ext = stored.slice(stored.lastIndexOf('.') + 1)
   // Formatting characters can make `gnp.exe` read as `exe.png`.
-  const base = (name.split(/[\\/]/).at(-1) ?? '').replace(/[\p{C}<>:"|?*]/gu, '').replace(/\s+/g, ' ').replace(/^[.\s]+/, '')
+  const base = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1).slice(0, 1000).replace(/[\p{C}<>:"|?*]/gu, '').replace(/\s+/g, ' ').replace(/^[.\s]+/, '')
   // The ending always says what the file really is.
   const stem = base.replace(/\.[a-z][a-z\d]{1,4}$/i, '').trim()
   return `${[...stem].slice(0, 120).join('').trim() || 'file'}.${ext}`
@@ -40,8 +44,15 @@ export function cleanFileName(name: string, stored: string): string {
 
 const toAnswer = (file: Pick<MediaFile, 'name' | 'bytes' | 'mime'>, fileName: string): FileAnswer => ({ name: fileName, size: file.bytes, type: file.mime, url: `/media/${file.name}` })
 
-export async function addUpload(s: Services, publicId: string, input: { name: string; data: Uint8Array }): Promise<FileAnswer> {
+export async function addUpload(s: Services, publicId: string, input: { name: string; data: Uint8Array; ip: string }): Promise<FileAnswer> {
+  const from = network(input.ip)
+  const refusal = 'Too many files came from your network today. Try again tomorrow.'
+  // Before the work of reading it, so files that are refused count too.
+  s.limiter.take(`upload-files:${from}`, DAILY_FILES, DAY, { refusal })
+  s.limiter.take(`upload-bytes:${from}`, DAILY_BYTES, DAY, { refusal, amount: input.data.length })
   const file = await s.media.save({ data: input.data, source: 'form', userId: null, pdf: true })
+  // An image can come out larger than it went in. One that is refused here goes with the other unused files.
+  s.limiter.take(`upload-bytes:${from}`, DAILY_BYTES, DAY, { refusal, amount: Math.max(0, file.bytes - input.data.length) })
   return s.db.tx(() => {
     // The form may have closed while the file was being read.
     const formId = formForUpload(s, publicId)

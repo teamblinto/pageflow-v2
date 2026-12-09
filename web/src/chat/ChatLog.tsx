@@ -1,12 +1,14 @@
 import type { AssetRef, ConfirmationPart, Message, MessagePart, RevisionPart, Run, ThreadDetail, ToolPart } from '@pageflow/shared'
 import { Link } from '@tanstack/react-router'
 import { ArrowDown, Check, ChevronRight, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { api } from '@/api'
 import { useAction, useMe, useMembers } from '@/api/queries'
 import { cx } from '@/lib/cx'
-import { Button } from '@/ui/Button'
-import { Notice, Spinner } from '@/ui/Feedback'
+import { Button, LinkButton } from '@/ui/Button'
+import { CopyButton, Notice, Spinner } from '@/ui/Feedback'
+import { Input } from '@/ui/Field'
+import { useAiProblem, useRunProblem } from './aiProblem'
 import css from './chat.module.css'
 import { RichText } from './RichText'
 
@@ -36,6 +38,17 @@ function ToolLine({ part }: { part: ToolPart }) {
     </li>
   )
 }
+
+/** The server never shows it again, so it stays outside the steps that fold. */
+const OnceLink = ({ url }: { url: string }) => (
+  <div className={css.once}>
+    <p>You can copy this link only now.</p>
+    <div>
+      <Input readOnly aria-label="New link" value={url} onFocus={(e) => e.currentTarget.select()} />
+      <CopyButton value={url} size="md" label="Copy" />
+    </div>
+  </div>
+)
 
 /** Steps stay open while working, then fold into one line. */
 function ToolGroup({ parts, live }: { parts: ToolPart[]; live: boolean }) {
@@ -84,7 +97,13 @@ function MessageView({ message, live, authorName, renderConfirmation, renderRevi
   return (
     <article className={css.assistant} aria-label="Pageflow" aria-busy={live}>
       {groups.map((part, i) => {
-        if (part.type === 'tools') return <ToolGroup key={i} parts={part.parts} live={live && i === groups.length - 1} />
+        if (part.type === 'tools')
+          return (
+            <Fragment key={i}>
+              <ToolGroup parts={part.parts} live={live && i === groups.length - 1} />
+              {part.parts.map((p) => p.once && <OnceLink key={p.id} url={p.once} />)}
+            </Fragment>
+          )
         if (part.type === 'text') return <div key={i} className={css.prose}><RichText text={part.text} /></div>
         if (part.type === 'confirmation') return <div key={i}>{renderConfirmation?.(part)}</div>
         return <div key={i}>{renderRevision?.(part)}</div>
@@ -111,16 +130,28 @@ function RunNotice({ run }: { run: Run }) {
     return () => clearTimeout(timer)
   }, [])
   const retry = useAction(api.threads.continueRun)
+  const problem = useRunProblem(run)
+  /** Shown above the composer. */
+  const everywhere = useAiProblem('message')
   if (run.status === 'queued' && waited) return <p className={css.working}><Spinner /> Waiting for other work to finish</p>
   if (run.status === 'queued' || run.status === 'running') return <p className={css.working}><Spinner /> {run.progress?.label ?? 'Thinking'}</p>
-  if (run.status === 'stopped') return <p className={css.working}>Stopped.</p>
+  if (run.status === 'stopped') return <p className={css.working}>{run.error?.message ?? 'Stopped.'}</p>
   if (run.status !== 'interrupted' && run.status !== 'failed') return null
+  const here = everywhere ? null : problem
+  const aiStopped = run.error?.code === 'ai_limit' || run.error?.code === 'ai_unavailable'
+  // What the run says about AI was true when it stopped. What is true now comes from the connection.
+  const reason = aiStopped && !problem ? 'AI wasn’t available, so this isn’t finished. Everything done so far is saved.'
+    : aiStopped && here ? 'This isn’t finished. Everything done so far is saved.'
+      : (run.error?.message ?? (run.status === 'failed' ? 'Something went wrong.' : 'This was interrupted. Everything already done is saved.'))
   return (
     <Notice
       tone={run.status === 'failed' ? 'danger' : 'warning'}
-      action={<Button size="sm" loading={retry.isPending} onClick={() => retry.mutate(run.id)}>{run.status === 'failed' ? 'Try again' : 'Continue'}</Button>}
+      action={
+        !problem ? <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate(run.id)}>{run.status === 'failed' ? 'Try again' : 'Continue'}</Button>
+          : here?.fix && <LinkButton to="/settings/ai" size="sm">{here.fix}</LinkButton>
+      }
     >
-      {run.status === 'failed' ? (run.error?.message ?? 'Something went wrong.') : 'This was interrupted. Everything already done is saved.'}
+      {reason}{here && ` ${here.message}`}
     </Notice>
   )
 }

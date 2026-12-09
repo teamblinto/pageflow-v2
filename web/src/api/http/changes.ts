@@ -29,7 +29,7 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'forms.purgeSubmission': ['submissions', 'forms', 'projects'],
 
   'templates.create': ['templates'],
-  'templates.updateDetails': ['templates'],
+  'templates.updateDetails': ['templates', 'projects'],
   'templates.saveDraft': ['templates'],
   'templates.discardDraft': ['templates'],
   'templates.publishVersion': ['templates'],
@@ -41,8 +41,8 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'projects.updateDraft': ['projects'],
   'projects.confirmBuild': ['projects', 'threads'],
   'projects.rename': ['projects'],
-  'projects.duplicate': ['projects'],
-  'projects.remove': ['projects', 'publishing', 'trash'],
+  'projects.duplicate': ['projects', 'submissions', 'templates'],
+  'projects.remove': ['projects', 'submissions', 'templates', 'publishing', 'trash'],
   'projects.updateContent': ['projects', 'publishing'],
   'projects.restoreRevision': ['projects', 'publishing'],
 
@@ -61,8 +61,8 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'threads.continueRun': ['threads', 'projects'],
   'threads.decide': ['threads'],
 
-  'trash.restore': ['trash', 'projects', 'forms', 'templates'],
-  'trash.purge': ['trash'],
+  'trash.restore': ['trash', 'projects', 'forms', 'templates', 'submissions'],
+  'trash.purge': ['trash', 'projects', 'forms', 'templates', 'submissions'],
 }
 
 export const TOPICS: readonly Topic[] = ['session', 'members', 'workspace', 'ai', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']

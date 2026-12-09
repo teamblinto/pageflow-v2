@@ -19,7 +19,9 @@ export function useFieldErrors() {
   }
   const clear = (name: string) => setErrors((all) => (all[name] ? { ...all, [name]: null } : all))
   /** For `useAction`: true when the server's answer belongs beside a field. */
-  const fromServer = (error: ApiError) => error.code === 'invalid' && show(error.fields)
+  const fromServer = (error: ApiError) =>
+    // It may name something this form has no field for. Then the message still has to appear.
+    error.code === 'invalid' && show(error.fields) && form.current?.querySelector('[aria-invalid]') != null
 
   return { form, errors, show, clear, fromServer }
 }

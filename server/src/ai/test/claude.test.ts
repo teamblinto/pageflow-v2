@@ -170,6 +170,13 @@ describe('signing in', () => {
     expect(existsSync(join(t.config.homeDir, 'claude-token'))).toBe(false)
     expect(provider.connection().status).toBe('disconnected')
   })
+  test('what the CLI writes when it fails is passed on without secrets', async () => {
+    const cwd = t.config.homeDir
+    mkdirSync(cwd, { recursive: true })
+    const outcome = await createClaude(t, proxy).startTurn(input({ cwd })).done
+    expect(outcome).toMatchObject({ status: 'failed', error: { code: 'crashed', message: expect.stringMatching(/ token \[token\]$/) as string } })
+    expect(JSON.stringify(outcome)).not.toMatch(/aaaa|abcdefgh/)
+  })
   test('only a subscription counts', () => {
     const login = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', email: 'a@b.c', subscriptionType: 'pro' }
     expect(subscriptionLogin(login)).toEqual({ account: 'a@b.c', plan: 'Claude Pro' })

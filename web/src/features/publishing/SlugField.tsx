@@ -1,4 +1,4 @@
-import type { Visibility } from '@pageflow/shared'
+import { MAX, type Visibility } from '@pageflow/shared'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api'
 import { useWorkspace } from '@/api/queries'
@@ -32,7 +32,7 @@ export function SlugField({ slug, onChange, visibility, error, hint, startFocuse
           <span>{hosts?.[visibility]}/</span>
           {/* Focus follows the button that opened this field. */}
           {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-          <Input {...p} autoFocus={startFocused} autoCapitalize="none" autoComplete="off" spellCheck={false} value={slug} onChange={(e) => onChange(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+          <Input {...p} autoFocus={startFocused} autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={MAX.slug} value={slug} onChange={(e) => onChange(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
         </div>
       )}
     </Field>

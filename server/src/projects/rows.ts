@@ -15,6 +15,8 @@ export interface ProjectRow {
   rev: number
   draft_rev: number
   checks: string
+  /** The last revision Chromium has looked at. */
+  checked_rev: number
   updated_by: Id
   updated_at: string
   created_at: string
@@ -24,9 +26,9 @@ export interface ProjectRow {
 
 /**
  * A build that is continued is a new run on a project that was settled before. The run
- * counts from the moment it is queued, not only from its first write.
+ * counts from the moment it is queued, not only from its first write. For a query on `projects p`.
  */
-const BUILDING = `(p.status = 'building' OR EXISTS (
+export const BUILDING = `(p.status = 'building' OR EXISTS (
   SELECT 1 FROM threads bt JOIN runs br ON br.thread_id = bt.id
   WHERE bt.project_id = p.id AND br.kind = 'build' AND br.status IN ('queued', 'running', 'waiting')))`
 

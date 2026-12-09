@@ -4,6 +4,7 @@ import { ApiError, type AiConnection, type CodexSignIn } from '@pageflow/shared'
 import type { Logger } from '../../log'
 import { errorText, isoIn, MINUTE } from '../../util'
 import type { ConnectionState } from '../connection'
+import { hideSecrets } from '../secrets'
 import { CodexUnavailable, type AppServer } from './appServer'
 import { json, text, type Json } from './json'
 
@@ -53,7 +54,7 @@ export class CodexAuth {
     try {
       answer = await this.o.server.request('account/login/start', { type: 'chatgptDeviceCode' })
     } catch (err) {
-      this.o.log.warn('Codex sign-in didn’t start', { err: errorText(err) })
+      this.o.log.warn('Codex sign-in didn’t start', { err: hideSecrets(errorText(err)) })
       throw err instanceof CodexUnavailable ? new ApiError('ai_unavailable', err.message) : failure(errorText(err))
     }
     const loginId = text(answer['loginId'])
@@ -88,7 +89,7 @@ export class CodexAuth {
   }
   async signOut(): Promise<void> {
     this.cancel()
-    await this.o.server.request('account/logout').catch((err: unknown) => this.o.log.warn('Codex couldn’t sign out', { err: errorText(err) }))
+    await this.o.server.request('account/logout').catch((err: unknown) => this.o.log.warn('Codex couldn’t sign out', { err: hideSecrets(errorText(err)) }))
     // Whatever Codex says, a login must not stay behind, neither on disk nor in memory.
     rmSync(join(this.o.home, 'auth.json'), { force: true })
     await this.o.server.restart()
@@ -105,7 +106,7 @@ export class CodexAuth {
       if (login) result.resolve(this.o.state.connect(login))
       else result.reject(new ApiError('ai_unavailable', 'This account has no ChatGPT plan that can be used here.'))
     } catch (err) {
-      this.o.log.warn('Codex signed in but can’t be used', { err: errorText(err) })
+      this.o.log.warn('Codex signed in but can’t be used', { err: hideSecrets(errorText(err)) })
       result.reject(tryAgain())
     }
   }

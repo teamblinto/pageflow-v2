@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { checkPage, conformsToTemplate, fillTemplate, readTemplate, renderPublished, validateContent, validateTemplate, type TemplateFiles } from '@pageflow/shared'
+import { checkPage, conformsToTemplate, fillTemplate, readTemplate, renderPublished, splitOptions, validateContent, validateTemplate, type TemplateFiles } from '@pageflow/shared'
 import { describe, expect, it } from 'vitest'
 
 /** The rules that keep a page inside its template. Found while building the server; each was once a way around them. */
@@ -49,17 +49,24 @@ describe('templates are self-contained', () => {
     '<script src="other.js"></script>',
     '<form action="http://x.test"></form>',
     '<form></form>',
+    '<div><template shadowrootmode="open"><iframe src="https://x.test"></iframe></template></div>',
     '<form action="https://x.test"><button formaction="https://y.test">a</button></form>',
   ])('refuses %s', (body) => expect(errors(page(body))).not.toEqual([]))
 
-  it.each(['a{background:url(a.png)}', 'a{background:url(\n"https://x.test/a.png")}', '@\\69mport "a.css";', '@font-face{src:url(/fonts/a.woff2)}', 'a{background:image-set("a.png" 1x)}'])('refuses the CSS %s', (css) =>
+  it.each(['a{background:url(a.png)}', 'a{background:url(\n"https://x.test/a.png")}', '@\\69mport "a.css";', '@font-face{src:url(/fonts/a.woff2)}', 'a{background:image-set("a.png" 1x)}',
+    // Only looks like a comment.
+    'a::before{content:"/*"} b{background:url(https://x.test/a.png)} c::before{content:"*/"}',
+    'a{--x:\\2f\\2a;background:url(https://x.test/a.png);--y:\\2a\\2f}',
+    'a{background:url(data:image/png,/*);mask:url(https://x.test/a.png);cursor:url(data:image/png,*/)}',
+    'a{background:image-set(url("data:image/png;base64,AA==") 1x, "https://x.test/a.png" 2x)}',
+  ])('refuses the CSS %s', (css) =>
     expect(errors(page('', { css }))).not.toEqual([]),
   )
 
   it('allows what a page can carry itself', () => {
     const svg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E`
     const body = `<img alt="" src="${svg}"><svg><defs><g id="i"/></defs><use href="#i"></use></svg><p style="color:red">a</p><a href="#top">a</a><a href="mailto:a@b.test">a</a><form action="https://x.test"></form>`
-    const css = `/* https://x.test url(a.png) */ a{background:url("${svg}");mask:url(#m)} b{background:url(data:image/png;base64,AA==)} c::before{content:'\\201C'}`
+    const css = `/* https://x.test url(a.png)\n   @import "x" */ d{background:image-set("data:image/png;base64,AA==" type("image/png") 1x)} a{background:url("${svg}");mask:url(#m)} b{background:url(data:image/png;base64,AA==)} c::before{content:'\\201C'}`
     expect(errors(page(body, { css }))).toEqual([])
   })
   it.each(['clinic', 'studio', 'launch'])('accepts the %s sample', (name) => {
@@ -103,3 +110,68 @@ it('reads deeply nested HTML quickly', () => {
   validateTemplate(page('<div>'.repeat(2000) + '</div>'.repeat(2000)))
   expect(performance.now() - start).toBeLessThan(1000)
 })
+
+describe('limits on what a small file can ask for', () => {
+  const quickly = (work: () => unknown) => {
+    const start = performance.now()
+    work()
+    expect(performance.now() - start).toBeLessThan(1500)
+  }
+  const bomb = (n: number) => `<p>${Array.from({ length: n }, (_, i) => `<b a${i}>`).join('')}</p>${'<p>x'.repeat(n)}`
+  it('CSS that opens comments, strings or addresses without end', () => {
+    for (const piece of ['/*', '"', "url('", 'url(', 'image-set("', '\\', '(', ' url( '])
+      quickly(() => validateTemplate(page('', { css: piece.repeat(1_400_000 / piece.length) })))
+  })
+  it('style options', () => quickly(() => readTemplate(`<meta data-pf-var="--a" content="a" data-pf-options="${','.repeat(1_000_000)}">`)))
+  it('tags that repeat in every paragraph', () => {
+    quickly(() => expect(() => validateTemplate(page(bomb(3000)))).toThrow(RangeError))
+    const { manifest, sample } = readTemplate(page('<p data-pf-rich="r" data-pf-max="20">a</p>')['index.html'])
+    quickly(() => expect(validateContent(manifest, { ...sample, slots: { ...sample.slots, r: bomb(1500) } })).toMatchObject([{ path: 'r', message: 'R has too much formatting.' }]))
+  })
+})
+
+it('splits style options outside brackets', () => expect(splitOptions(' rgb(0, 0, 0) | red,blue,, hsl(calc(1 + 2), 0%, 0%)')).toEqual(['rgb(0, 0, 0)', 'red', 'blue', 'hsl(calc(1 + 2), 0%, 0%)']))
+
+describe('every part of a page is checked', () => {
+  it('each list item, not only the first', () => {
+    const files = page('<div data-pf-list="l"><a data-pf-link="to" href="#"><span data-pf-rich="t">One</span><b>Locked</b></a></div>')
+    const { sample } = readTemplate(files['index.html'])
+    const item = (t: string) => ({ to: { href: 'https://ok.test' }, t })
+    const conforms = (...items: string[]) => {
+      const content = { ...sample, slots: { ...sample.slots, l: items.map(item) } }
+      return conformsToTemplate(fillTemplate(files, content), files, content)
+    }
+    expect(conforms('a', '<b>b</b>', 'c')).toBe(true)
+    expect(conforms('x <a href="https://evil.test">y</a>', 'a')).toBe(false)
+    expect(conforms('a', 'x <a href="https://evil.test">y</a>')).toBe(false)
+  })
+  it('a template whose sample items differ from each other', () => {
+    const files = page('<ul data-pf-list="l"><li data-pf-text="t">One</li> <li class="wide" data-pf-text="t">Two</li></ul>')
+    const { sample } = readTemplate(files['index.html'])
+    expect(conformsToTemplate(fillTemplate(files, sample), files, sample)).toBe(true)
+  })
+  it('a name that is used in a hidden and in a visible section', () => {
+    const files = page('<section data-pf-section="promo" data-pf-optional><h2 data-pf-text="name" data-pf-max="20">Acme</h2></section><section data-pf-section="hero" data-pf-optional><h1 data-pf-text="name">Acme</h1></section>')
+    const { manifest, sample } = readTemplate(files['index.html'])
+    const content = (hiddenSections: string[]) => ({ ...sample, slots: { ...sample.slots, name: 'A'.repeat(500) }, hiddenSections })
+    expect(validateContent(manifest, content(['promo']))).toMatchObject([{ path: 'name' }])
+    expect(checkPage(manifest, sample, content(['promo'])).map((c) => c.slot)).toContain('name')
+    expect(validateContent(manifest, content(['promo', 'hero']))).toEqual([])
+  })
+  it('line breaks count, and empty tags aren’t text', () => {
+    const { manifest, sample } = readTemplate(page('<p data-pf-rich="r" data-pf-max="20">a</p>')['index.html'])
+    const issues = (r: string) => validateContent(manifest, { ...sample, slots: { ...sample.slots, r } })
+    expect(issues(`a${'<br>'.repeat(19)}`)).toEqual([])
+    expect(issues(`a${'<br>'.repeat(20)}`)).toMatchObject([{ path: 'r' }])
+    expect(issues('<b> </b><br>')).toMatchObject([{ message: 'R is empty.' }])
+  })
+})
+
+it.each([
+  ['two sections with one name', '<section data-pf-section="a"></section><section data-pf-section="a"><p data-pf-text="x">a</p></section>'],
+  ['two lists with one name', '<ul data-pf-list="a"><li data-pf-text="x">a</li></ul><ul data-pf-list="a"><li data-pf-text="x">a</li></ul>'],
+  ['a list named like a text', '<p data-pf-text="a">a</p><ul data-pf-list="a"><li data-pf-text="x">a</li></ul>'],
+  ['a text in a list that contains elements', '<ul data-pf-list="a"><li data-pf-text="x">a <b>b</b></li></ul>'],
+  ['a field with two types', '<ul data-pf-list="a"><li><b data-pf-text="x">a</b><a href="#" data-pf-link="x">b</a></li></ul>'],
+  ['a marker inside <template>', '<p data-pf-text="a">a</p><template><p data-pf-text="b">b</p></template>'],
+])('refuses %s', (_name, body) => expect(errors(page(body))).not.toEqual([]))

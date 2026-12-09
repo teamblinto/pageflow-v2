@@ -10,8 +10,9 @@ import type {
   TemplateFiles,
   TemplateIssue,
 } from '../types'
-import { attr, cleanText, elementsOf, find, isSafeImage, isSafeLink, parseDocument, setChildren, textOf, toFragment, toHtml, walk } from './dom'
-import type { Element } from './dom'
+import { cssProblem, plainCssProblem, withoutComments } from './css'
+import { attr, cleanText, elementsOf, find, isElement, isExternal, isSafeImage, isSafeLink, parseDocument, setChildren, textOf, toFragment, toHtml, toOuterHtml, walk } from './dom'
+import type { Element, ParentNode } from './dom'
 
 export const SLOT_ATTRS = {
   text: 'data-pf-text',
@@ -46,8 +47,18 @@ const toNumber = (value: string | null) => {
   return Number.isFinite(n) ? n : undefined
 }
 
-export const splitOptions = (value: string | null) =>
-  (value ?? '').split(/[|,](?![^(]*\))/).map((s) => s.trim()).filter(Boolean)
+/** Separated by `|` or a comma, except inside brackets: `rgb(0, 0, 0) | red`. */
+export function splitOptions(value: string | null): string[] {
+  const options = ['']
+  let depth = 0
+  for (const c of value ?? '') {
+    if (c === '(') depth++
+    else if (c === ')') depth = Math.max(0, depth - 1)
+    if (depth === 0 && (c === '|' || c === ',')) options.push('')
+    else options[options.length - 1] += c
+  }
+  return options.map((o) => o.trim()).filter(Boolean)
+}
 
 function labelFor(key: string, section: string | null): string {
   const short = section && key.startsWith(`${section}.`) ? key.slice(section.length + 1) : key
@@ -101,7 +112,7 @@ function readItem(item: Element): { fields: SlotDef[]; value: ListItemValue } {
 export function readTemplate(html: string): { manifest: SlotManifest; sample: PageContent } {
   const doc = parseDocument(html)
   const sections: SectionDef[] = []
-  const slots: SlotDef[] = []
+  const slots = new Map<string, SlotDef>()
   const variables: StyleVariable[] = []
   const sample: PageContent = { slots: {}, hiddenSections: [], variables: {} }
 
@@ -131,7 +142,7 @@ export function readTemplate(html: string): { manifest: SlotManifest; sample: Pa
     const listKey = attr(el, SLOT_ATTRS.list)
     if (listKey) {
       const items = elementsOf(el).map(readItem)
-      slots.push({
+      slots.set(listKey, {
         key: listKey,
         type: 'list',
         label: attr(el, 'data-pf-label') ?? labelFor(listKey, section),
@@ -145,19 +156,19 @@ export function readTemplate(html: string): { manifest: SlotManifest; sample: Pa
       return
     }
     for (const { def, sample: value } of scalarSlots(el, section)) {
-      if (!slots.some((s) => s.key === def.key)) {
-        slots.push(def)
+      const first = slots.get(def.key)
+      if (!first) {
+        slots.set(def.key, def)
         sample.slots[def.key] = value
-      }
+      } else if (section !== first.section && !first.alsoIn?.includes(section)) (first.alsoIn ??= []).push(section)
     }
     for (const child of elementsOf(el)) visit(child, section)
   }
   for (const el of elementsOf(doc)) visit(el, null)
-  return { manifest: { sections, slots, variables }, sample }
+  return { manifest: { sections, slots: [...slots.values()], variables }, sample }
 }
 
 const lineOf = (el: Element) => el.sourceCodeLocation?.startLine
-const isExternal = (url: string) => /^(https?:)?\/\//i.test(url.trim())
 
 /** Their text is code or isn't shown, so a slot there could change how the page works. */
 const CODE_TAGS = new Set(['script', 'style', 'noscript', 'template', 'noembed', 'noframes', 'xmp', 'plaintext'])
@@ -165,25 +176,6 @@ const BANNED_TAGS = new Set(['iframe', 'object', 'embed', 'frame', 'frameset', '
 /** Attributes that load a file. */
 const FILE_ATTRS = new Set(['src', 'srcset', 'imagesrcset', 'poster', 'background', 'data', 'manifest', 'ping'])
 const SVG_REFERENCES = new Set(['use', 'image', 'feimage', 'mpath', 'textpath', 'pattern', 'lineargradient', 'radialgradient', 'filter'])
-
-/** Every file a stylesheet asks for that isn't inside it. `#id` points into the page itself. */
-function outsideFiles(css: string): string[] {
-  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
-  const urls = [...plain.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"]*))\s*\)?/gi)].map((m) => (m[1] ?? m[2] ?? m[3] ?? '').trim())
-  return urls.filter((url) => !/^(data:|#)/i.test(url))
-}
-
-/** An escape such as `@\\69mport` means the same to a browser. */
-const unescapeCss = (css: string) => css.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi, (_all, hex: string | undefined, char: string | undefined) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : (char ?? '')))
-
-/** What is wrong with the CSS of a file, a <style> or a style attribute. */
-function cssProblem(source: string): string | null {
-  const css = unescapeCss(source)
-  if (/@import/i.test(css)) return '@import isn’t allowed.'
-  const [file] = outsideFiles(css)
-  if (file === undefined) return /image-set\(\s*['"](?!data:)/i.test(css) ? 'A file in image-set() isn’t part of the template. Include it as a data: address.' : null
-  return isExternal(file) ? 'External file in url(). Templates must be self-contained.' : `The file “${file}” in url() isn’t part of the template. Include it as a data: address.`
-}
 
 function fileProblem(el: Element, name: string, value: string): string | null {
   const url = value.trim()
@@ -205,10 +197,11 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
     return issues
   }
   const doc = parseDocument(html)
-  const seen = new Map<string, string>()
+  const sections = new Set<string>()
   let slotCount = 0
 
-  const check = (el: Element, insideList: boolean) => {
+  /** `keys` are the ones used so far, in the page or in one list item. */
+  const check = (el: Element, keys: Map<string, string>, insideList: boolean) => {
     const line = lineOf(el)
     for (const { name, value } of el.attrs) {
       if (name.startsWith('data-pf-') && !KNOWN_ATTRS.has(name)) add('error', 'index.html', `Unknown marker ${name}.`, line)
@@ -255,41 +248,55 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
     if (attr(el, SLOT_ATTRS.rich) !== null && (el.tagName === 'title' || el.tagName === 'textarea'))
       add('error', 'index.html', `<${el.tagName}> can only hold plain text. Use data-pf-text.`, line)
 
-    if (insideList) return
+    const section = attr(el, 'data-pf-section')
+    if (section !== null && insideList) add('error', 'index.html', 'A list item can’t contain a section.', line)
+    if (section && sections.has(section)) add('error', 'index.html', `Two sections are called “${section}”. Give each its own name.`, line)
+    if (section) sections.add(section)
     for (const { def } of scalarSlots(el, null)) {
       slotCount++
-      const previous = seen.get(def.key)
+      const previous = keys.get(def.key)
       if (previous && previous !== def.type)
         add('error', 'index.html', `“${def.key}” is used as both ${previous} and ${def.type}.`, line)
-      seen.set(def.key, def.type)
+      keys.set(def.key, def.type)
     }
     if (attr(el, SLOT_ATTRS.text) !== null && elementsOf(el).length > 0)
       add('error', 'index.html', `“${attr(el, SLOT_ATTRS.text)}” marks an element that contains other elements. Use data-pf-rich or move the marker.`, line)
   }
-  const visit = (el: Element, insideList: boolean): void => {
-    check(el, insideList)
+  const visit = (el: Element, keys: Map<string, string>, insideList: boolean): void => {
+    check(el, keys, insideList)
+    // A browser can be told to show this as part of the page.
+    if ('content' in el) for (const child of elementsOf(el.content as ParentNode)) visitHidden(child)
     const list = attr(el, SLOT_ATTRS.list)
     if (list !== null) {
       slotCount++
       if (insideList) add('error', 'index.html', 'Lists can’t contain other lists.', lineOf(el))
+      else if (keys.has(list)) add('error', 'index.html', `“${list}” is used more than once. A list needs a name of its own.`, lineOf(el))
+      keys.set(list, 'list')
       if (elementsOf(el).length === 0) add('error', 'index.html', `List “${list}” needs at least one sample item.`, lineOf(el))
     }
-    for (const child of elementsOf(el)) visit(child, insideList || list !== null)
+    for (const child of elementsOf(el)) visit(child, list === null ? keys : new Map<string, string>(), insideList || list !== null)
   }
-  for (const el of elementsOf(doc)) visit(el, false)
+  const visitHidden = (el: Element): void => {
+    const marker = el.attrs.find((a) => a.name.startsWith('data-pf-'))
+    if (marker) add('error', 'index.html', `${marker.name} doesn’t work inside <template>.`, lineOf(el))
+    visit(el, new Map(), false)
+  }
+  const keys = new Map<string, string>()
+  for (const el of elementsOf(doc)) visit(el, keys, false)
 
   const title = find(doc, 'title')
   if (!title || attr(title, SLOT_ATTRS.text) === null)
     add('warning', 'index.html', 'The page title isn’t editable. Add data-pf-text="meta.title" to <title>.', title ? lineOf(title) : undefined)
   if (slotCount === 0) add('error', 'index.html', 'No editable places found. Mark at least one with data-pf-text.')
 
-  const cssIssues = files['styles.css'].split('\n').flatMap((text, i) => {
-    const message = cssProblem(text)
+  const styles = withoutComments(files['styles.css'])
+  const cssIssues = styles.split('\n').flatMap((text, i) => {
+    const message = plainCssProblem(text)
     return message ? [{ message, line: i + 1 }] : []
   })
   for (const { message, line } of cssIssues) add('error', 'styles.css', message, line)
   // What is spread over several lines only shows in the whole file.
-  const whole = cssIssues.length === 0 ? cssProblem(files['styles.css']) : null
+  const whole = cssIssues.length === 0 ? plainCssProblem(styles) : null
   if (whole) add('error', 'styles.css', whole)
   files['script.js'].split('\n').forEach((text, i) => {
     if (/\b(fetch|XMLHttpRequest|WebSocket|importScripts)\b|\bimport\s*\(/.test(text))
@@ -299,34 +306,38 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
 }
 
 /**
- * The locked part of a page: all slot values removed and lists reduced to one
- * item. Two pages conform to the same template when their skeletons match.
+ * The locked part of a page: all slot values removed and lists reduced to one item. Two pages
+ * conform to the same template when their skeletons match. A template's sample items may
+ * differ, because only the first is used. On a `page` every item has to be a copy of it, so
+ * one that isn't stays in the skeleton.
  */
-export function skeletonOf(html: string, hiddenSections: string[] = [], emptyLists: string[] = []): string {
+export function skeletonOf(html: string, o: { hiddenSections?: string[]; emptyLists?: string[]; page?: boolean } = {}): string {
   const doc = parseDocument(html)
   const blank = (el: Element) => {
-    if (attr(el, SLOT_ATTRS.text) !== null || attr(el, SLOT_ATTRS.rich) !== null) el.childNodes = []
     const varies = (name: string) =>
       (name === 'content' && (attr(el, SLOT_ATTRS.content) !== null || attr(el, 'data-pf-var') !== null)) ||
       ((name === 'src' || name === 'alt') && attr(el, SLOT_ATTRS.image) !== null) ||
       (name === linkAttr(el) && attr(el, SLOT_ATTRS.link) !== null)
     el.attrs = el.attrs.filter((a) => !varies(a.name))
-  }
-  walk(doc, (el) => {
-    const section = attr(el, 'data-pf-section')
-    if (section && hiddenSections.includes(section) && el.parentNode) {
-      setChildren(el.parentNode, el.parentNode.childNodes.filter((c) => c !== el))
-      return false
-    }
-    blank(el)
+    if (attr(el, SLOT_ATTRS.text) !== null || attr(el, SLOT_ATTRS.rich) !== null) el.childNodes = []
+    else strip(el)
     const list = attr(el, SLOT_ATTRS.list)
     if (list !== null) {
       const first = elementsOf(el)[0]
-      setChildren(el, first && !emptyLists.includes(list) ? [first] : [])
+      const locked = first && lockedHtml(first)
+      const strange = o.page ? el.childNodes.filter((c) => (isElement(c) ? lockedHtml(c) !== locked : textOf(c).trim() !== '')) : []
+      setChildren(el, first && !o.emptyLists?.includes(list) ? [first, ...strange] : strange)
     }
-    return true
-  })
-  return toHtml(doc).replace(/>\s+</g, '><')
+  }
+  const strip = (parent: ParentNode) => {
+    const hidden = (el: Element) => o.hiddenSections?.includes(attr(el, 'data-pf-section') ?? '') === true
+    setChildren(parent, parent.childNodes.filter((c) => !(isElement(c) && hidden(c))))
+    elementsOf(parent).forEach(blank)
+  }
+  strip(doc)
+  return tidy(toHtml(doc))
 }
+const tidy = (html: string) => html.replace(/>\s+</g, '><')
+const lockedHtml = (el: Element) => tidy(toOuterHtml(el))
 
 export const isBlankHtml = (html: string) => cleanText(textOf(toFragment(html))) === ''

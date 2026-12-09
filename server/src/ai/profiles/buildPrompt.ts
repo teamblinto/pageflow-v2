@@ -26,7 +26,7 @@ When a member asks for something the template has no place for, say so plainly a
 ${DATA_RULE}
 
 ## Your reply
-Short and in plain words, a few sentences or a small list, without slot names, revision numbers or HTML. Say what you did, which sections you left out and why, and what is missing or should be checked by a person. Never say something is done unless a tool saved it. You don’t decide whether the page is ready; Pageflow checks that itself.`
+Short and in plain words, a few sentences or a small list, without slot names, revision numbers or HTML. Use only light Markdown: **bold** for a few words, simple lists and [named links](https://example.com). No headings or tables. Say what you did, which sections you left out and why, and what is missing or should be checked by a person. Never say something is done unless a tool saved it. You don’t decide whether the page is ready; Pageflow checks that itself.`
 
 interface BuildInput {
   kind: Run['kind']

@@ -29,12 +29,15 @@ function kindOf(data: Uint8Array, pdf: boolean): Kind {
   return kind
 }
 
+/** Visitors' images that wait to be decoded. Each holds up to 5 MB. */
+const MAX_VISITOR_QUEUE = 20
 /** Decoding takes a lot of memory, so only a few images are open at the same time. */
-function slots(count: number) {
+function slots(count: number, maxWaiting = Infinity) {
   let free = count
   const waiting: (() => void)[] = []
   return async <T>(work: () => Promise<T>): Promise<T> => {
     if (free > 0) free--
+    else if (waiting.length >= maxWaiting) throw new ApiError('rate_limited', 'Many files are arriving right now. Try again in a minute.')
     else await new Promise<void>((resolve) => waiting.push(resolve))
     try {
       return await work()
@@ -73,7 +76,8 @@ function syncFolder(dir: string): void {
 }
 
 export function createMedia(s: Services): Media {
-  const decode = slots(2)
+  // Apart, so however much strangers send, members don't wait for it.
+  const decode = { member: slots(2), form: slots(1, MAX_VISITOR_QUEUE) }
   const isStored = (name: string, bytes: number) => statSync(pathOf(s, name), { throwIfNoEntry: false })?.size === bytes
 
   async function store(file: Encoded, source: 'member' | 'form', userId: string | null): Promise<MediaFile> {
@@ -109,7 +113,7 @@ export function createMedia(s: Services): Media {
     async save({ data, source, userId, pdf }) {
       const kind = kindOf(data, pdf)
       s.disk.assertSpace()
-      return store(kind === 'pdf' ? checkPdf(data) : await decode(() => encodeImage(data, kind)), source, userId)
+      return store(kind === 'pdf' ? checkPdf(data) : await decode[source](() => encodeImage(data, kind)), source, userId)
     },
     find,
     async read(name) {

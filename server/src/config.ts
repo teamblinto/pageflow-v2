@@ -16,7 +16,7 @@ export interface Config {
   app: Site
   /** Public pages. No cookies, no private pages. */
   public: Site
-  /** Private pages and previews: signed addresses in a sandbox, no cookies. */
+  /** Private pages and previews: signed addresses in a sandbox, no session. */
   private: Site
   port: number
   host: string

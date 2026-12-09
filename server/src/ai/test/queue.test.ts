@@ -200,32 +200,38 @@ describe('sessions', () => {
 
 describe('limits and failures', () => {
   test.each([
-    ['limit', 'ai_limit', 'The Claude plan limit is reached. It resets at'],
-    ['signed_out', 'ai_unavailable', 'The Claude sign-in has expired. Reconnect it in Settings.'],
-    ['wrong_billing', 'ai_unavailable', 'Claude isn’t signed in with a subscription.'],
-    ['crashed', 'network', 'The reply stopped unexpectedly.'],
-    ['max_turns', 'network', 'This took more steps than one reply may have.'],
-    ['provider', 'network', 'Claude couldn’t finish this reply. Try again.'],
-  ] as const)('%s', async (code, shown, message) => {
+    ['limit', 'failed', 'ai_limit', 'The Claude plan limit was reached during this reply. Everything done so far is saved. You can go on when the limit resets.'],
+    ['signed_out', 'failed', 'ai_unavailable', 'The Claude sign-in expired during this reply. Everything done so far is saved. You can go on once it is reconnected.'],
+    ['wrong_billing', 'failed', 'ai_unavailable', 'Claude isn’t signed in with a subscription, so it can’t be used. Everything done so far is saved. You can go on once it is reconnected with one.'],
+    ['crashed', 'failed', 'network', 'The reply stopped unexpectedly. Everything done so far is saved. Try again to go on from there.'],
+    ['timeout', 'failed', 'network', 'The AI stopped responding. Everything done so far is saved. Try again to go on from there.'],
+    ['max_turns', 'interrupted', 'network', 'This needs more steps than one reply can have. Everything done so far is saved. Continue to let it go on.'],
+    ['provider', 'failed', 'network', 'Claude couldn’t finish this reply. Everything done so far is saved. Try again to go on from there.'],
+  ] as const)('%s', async (code, status, shown, message) => {
     start({ script: () => ({ status: 'failed', error: { code, message: 'C:/secret/path exploded', resetsAt: new Date(Date.now() + 3_600_000).toISOString() } }) })
     const d = await t.settled(t.ask('go').id)
-    expect(d.lastRun).toMatchObject({ status: 'failed', error: { code: shown } })
-    expect(d.lastRun?.error?.message).toContain(message)
+    expect(d.lastRun).toMatchObject({ status, error: { code: shown, message } })
     expect(JSON.stringify(d)).not.toContain('secret')
     expect(t.fake.turns).toHaveLength(1)
+  })
+
+  test('what a provider says about a failure is kept without secrets', async () => {
+    start({ script: () => ({ status: 'failed', error: { code: 'crashed', message: 'Bearer abcdefghijkl at https://api.test/?key=1 with sk-ant-oat01-abcdefgh exit 3' } }) })
+    const { lastRun } = await t.settled(t.ask('go').id)
+    expect(t.runtime.store.events(lastRun!.id).find((e) => e.type === 'turn')?.data['message']).toBe('Bearer [token] at [link] with [token] exit 3')
   })
 
   test('a silent or endless run is ended, also when its process ignores that', async () => {
     const quiet: FakeScript = (turn) => turn.sleep(60_000)
     start({ fake: createFakeProvider({ script: quiet, stubborn: true }), limits: { idleMs: 60, graceMs: 30 } })
     const a = t.ask('a')
-    expect((await t.settled(a.id)).lastRun?.error?.message).toBe('The AI stopped responding.')
+    expect((await t.settled(a.id)).lastRun?.error?.message).toContain('The AI stopped responding.')
     await t.runtime.queue.released(a.id)
     expect(t.fake.alive).toBe(0)
   })
   test('working time has a limit, however busy the run is', async () => {
     start({ script: (turn) => turn.say('word '.repeat(5000), { delayMs: 3 }), limits: { wallMs: 80, idleMs: 60 } })
-    expect((await t.settled(t.ask('a').id)).lastRun).toMatchObject({ status: 'failed', error: { message: 'The reply took too long, so it was stopped.' } })
+    expect((await t.settled(t.ask('a').id)).lastRun).toMatchObject({ status: 'failed', error: { message: expect.stringContaining('The reply took too long, so it was stopped.') as string } })
   })
   test('waiting for a person doesn’t count', async () => {
     start({ limits: { wallMs: 250, idleMs: 120 } })
@@ -348,7 +354,7 @@ describe('profiles', () => {
   })
   test('that can’t set up a run fail it without details', async () => {
     start({ chat: { setup: () => Promise.reject(new Error('C:/secret')) } })
-    expect((await t.settled(t.ask('a').id)).lastRun).toMatchObject({ status: 'failed', error: { code: 'network', message: 'The reply stopped unexpectedly.' } })
+    expect((await t.settled(t.ask('a').id)).lastRun).toMatchObject({ status: 'failed', error: { code: 'network', message: expect.stringMatching(/^The reply stopped unexpectedly\. Everything/) as string } })
   })
 })
 

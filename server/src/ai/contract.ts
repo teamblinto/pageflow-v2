@@ -18,6 +18,8 @@ export interface ToolOutput {
   detail?: string
   /** What the tool created or changed, so the chat can link to it. */
   target?: AssetRef
+  /** A secret address for the member alone. It is shown under this step for a few minutes and never stored. Don't put it in `content` or `detail`. */
+  once?: string
 }
 
 /** A refusal the model should read and can act on. `ApiError` from a service is shown to it the same way. */
@@ -27,7 +29,7 @@ export class ToolError extends Error {}
 export interface RunScope {
   readonly run: Pick<Run, 'id' | 'kind' | 'threadId'>
   readonly thread: { id: Id; kind: 'build' | 'chat'; projectId: Id | null; title: string }
-  /** Read again for every tool call, so a removed member or a lost role takes effect at once. */
+  /** Read again for every tool call, so a removed member or a lost role takes effect at once. It has the run's `signal`, so a service can check once more before it writes. */
   readonly actor: Actor
   readonly signal: AbortSignal
   /** Remembers something this chat created, so later changes to it need no confirmation. */
@@ -89,6 +91,8 @@ export interface RunProfile {
   review?: (scope: RunScope) => Promise<string | null>
   /** Runs in the transaction that ends the run, whatever the outcome, also after a restart. Returns parts to add to the message. */
   settled?: (scope: Pick<RunScope, 'run' | 'thread'>, outcome: 'finished' | 'interrupted' | 'failed' | 'stopped') => MessagePart[]
+  /** When `settled` threw and was undone: only what must not stay as it was. */
+  unsettled?: (scope: Pick<RunScope, 'run' | 'thread'>) => void
 }
 export type RunProfiles = Record<'build' | 'chat', RunProfile>
 

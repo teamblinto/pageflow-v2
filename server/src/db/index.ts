@@ -13,6 +13,8 @@ export class Db {
   readonly raw: DatabaseSync
   readonly #statements = new Map<string, StatementSync>()
   #pending: (() => void)[] = []
+  /** Told about callbacks that fail after a commit. What they follow is already saved, so it can't fail any more. */
+  onError: (err: unknown) => void = (err) => console.error(err)
 
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
@@ -54,7 +56,12 @@ export class Db {
     }
     const pending = this.#pending
     this.#pending = []
-    for (const run of pending) run()
+    for (const run of pending)
+      try {
+        run()
+      } catch (e) {
+        this.onError(e)
+      }
     return result
   }
   /** Runs `fn` once the current transaction commits, or now when there is none. */

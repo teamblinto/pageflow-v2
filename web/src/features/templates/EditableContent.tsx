@@ -3,14 +3,14 @@ import { describeLimit, groupContent } from './describe'
 import css from './detail.module.css'
 
 /** What a project can change in this version, in page order. */
-export function EditableContent({ manifest }: { manifest: SlotManifest }) {
+export function EditableContent({ manifest, loading }: { manifest: SlotManifest; /** This is still the list of another version. */ loading: boolean }) {
   return (
     <section aria-labelledby="editable" className={css.editable}>
       <header>
         <h2 id="editable">Editable content</h2>
         <p>Projects can change these. The rest of the design stays as it is.</p>
       </header>
-      <div className={css.groups}>
+      <div className={css.groups} aria-busy={loading}>
         {groupContent(manifest).map((group) => (
           <section key={group.key} className={css.group}>
             <h3>

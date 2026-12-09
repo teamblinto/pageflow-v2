@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { RateLimiter } from '../src/http/security'
 import type { Services } from '../src/services'
+import { DAY } from '../src/util'
 import { APP, PRIVATE, PUBLIC, call, cookieFor, cookieFrom, request, setup, type TestContext } from './helpers'
 
 let t: TestContext
@@ -96,6 +98,36 @@ describe('errors and limits', () => {
     expect((await post(`${APP}/api/rpc/auth.me`, { body: '{' })).status).toBe(422)
     const big = await post(`${APP}/api/rpc/auth.me`, { body: JSON.stringify(['x'.repeat(1_100_000)]) })
     expect(await big.json()).toMatchObject({ error: { code: 'invalid', message: 'This is too large to send.' } })
+  })
+
+  it('says which text is too long', async () => {
+    const draft = { title: 'Brief', description: '', submitLabel: 'x'.repeat(61), thanksMessage: '', fields: [{ id: 'a', type: 'short_text' as const, label: 'x'.repeat(501), help: '', required: false }] }
+    await expect(call(t, t.member, 'forms.saveDraft', { formId: 'f', rev: 1, draft })).rejects.toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('too long') as string,
+      fields: { 'draft.submitLabel': 'Use at most 60 characters.', 'draft.fields.0.label': 'Use at most 500 characters.' },
+    })
+    await expect(call(t, null, 'publicForms.submit', { publicId: 'f', versionId: 'v', key: 'k', answers: { a: 'x'.repeat(20_001) }, trap: '' })).rejects.toMatchObject({
+      code: 'invalid',
+      fields: { 'answers.a': 'Use at most 20,000 characters.' },
+    })
+  })
+
+  it('counts a whole IPv6 network as one address', async () => {
+    const attempt = (ip: string) => post(`${APP}/api/rpc/auth.signIn`, { ip, body: JSON.stringify([{ email: 'a', password: 'b' }]) }).then((r) => r.status)
+    for (let i = 0; i < 20; i++) expect(await attempt(`2001:db8:1:2::${i}`)).toBe(200)
+    expect(await attempt('2001:db8:1:2:3:4:5:6')).toBe(429)
+    expect(await attempt('2001:db8:1:3::1')).toBe(200)
+  })
+
+  it('stays fast and small however many addresses there are', () => {
+    const limiter = new RateLimiter()
+    const start = performance.now()
+    for (let i = 0; i < 150_000; i++) limiter.take(`address ${i}`, 1, DAY)
+    expect(performance.now() - start).toBeLessThan(2000)
+    expect(() => limiter.take('address 149999', 1, DAY)).toThrow('Too many')
+    // Forgotten to make room.
+    limiter.take('address 0', 1, DAY)
   })
 
   it('slows down guessing per address and trusts only the proxy about addresses', async () => {

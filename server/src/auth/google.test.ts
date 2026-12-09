@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Hono } from 'hono'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authRoutes } from '.'
 import { APP, call, cookieFrom, request, setup, tempDir, type TestContext } from '../../test/helpers'
 import { createRequestContext, type AppEnv } from '../http/context'
@@ -62,6 +62,15 @@ async function finish(flow: { cookie: string; state: string }, query = `code=abc
 const sub = (userId: string) => t.db.one<{ google_sub: string | null }>('SELECT google_sub FROM users WHERE id = ?', userId)!.google_sub
 
 describe('signing in with Google', () => {
+  it('limits attempts by network, so a new IPv6 address each time doesn’t help', async () => {
+    const take = vi.spyOn(t.limiter, 'take')
+    for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2:aaaa::1']) {
+      const { cookie, state } = await begin()
+      await request(t, `${APP}/api/auth/google/callback?code=abc&state=${state}`, { cookie, ip })
+    }
+    expect(new Set(take.mock.calls.map(([key]) => key).filter((key) => key.startsWith('google:')))).toEqual(new Set(['google:2001:db8:1:2']))
+  })
+
   it('sends state, nonce and PKCE, and keeps the rest in a short-lived cookie', async () => {
     const { res, url, cookie, state } = await begin('?next=/projects/p1')
     expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')

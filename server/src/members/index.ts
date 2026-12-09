@@ -1,4 +1,4 @@
-import { ApiError, type Id, type Workspace } from '@pageflow/shared'
+import { ApiError, MAX, type Id, type Workspace } from '@pageflow/shared'
 import { emailAddress, workspaceName } from '../auth/fields'
 import { OneTimeTokens } from '../auth/tokens'
 import { toUser, type UserRow } from '../auth/users'
@@ -90,7 +90,6 @@ function createPeople(s: Services): Services['members'] {
   }
 }
 
-const MAX_PROMPT = 5000
 /** Only known fields, checked here because AI tools don't pass through the HTTP schema. */
 function checkedSettings(patch: Partial<WorkspaceSettings>): Partial<WorkspaceSettings> {
   const next: Partial<WorkspaceSettings> = {}
@@ -98,7 +97,7 @@ function checkedSettings(patch: Partial<WorkspaceSettings>): Partial<WorkspaceSe
   if (patch.defaultPrompt !== undefined) {
     next.defaultPrompt = patch.defaultPrompt.trim()
     if (!next.defaultPrompt) throw invalid({ defaultPrompt: 'Enter a default prompt.' })
-    if (next.defaultPrompt.length > MAX_PROMPT) throw invalid({ defaultPrompt: `Use at most ${MAX_PROMPT} characters.` })
+    if (next.defaultPrompt.length > MAX.defaultPrompt) throw invalid({ defaultPrompt: `Use at most ${MAX.defaultPrompt} characters.` })
   }
   if (patch.shareLinkDays !== undefined) {
     if (!Number.isInteger(patch.shareLinkDays) || patch.shareLinkDays < 1 || patch.shareLinkDays > 90) throw invalid({ shareLinkDays: 'Choose between 1 and 90 days.' })

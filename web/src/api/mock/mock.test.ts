@@ -52,6 +52,38 @@ describe('people working at the same time', () => {
     await expect(api.projects.updateDraft({ projectId: id, rev: draftRev, patch: { name: 'Two' } })).rejects.toMatchObject({ code: 'conflict' })
     expect(await api.projects.get(id)).toMatchObject({ name: 'One', draftRev: draftRev + 1 })
   })
+  it('refuses a project’s template based on an older one', async () => {
+    await signIn()
+    const { id, templateVersion } = await api.projects.get('prj_harbour')
+    const { files, id: baseVersionId } = templateVersion!
+    const first = await api.templates.createProjectVersion({ projectId: id, baseVersionId, files })
+    await expect(api.templates.createProjectVersion({ projectId: id, baseVersionId, files })).rejects.toMatchObject({ code: 'conflict' })
+    expect((await api.projects.get(id)).templateVersion?.id).toBe(first.id)
+  })
+})
+
+describe('lists', () => {
+  it('leave out answers and files, which are read one at a time', async () => {
+    await signIn()
+    const [response] = await api.forms.submissions('form_brief')
+    expect(Object.keys(response!).sort()).toEqual(['createdAt', 'formId', 'formVersionId', 'id', 'label', 'usedByProjectIds'])
+    expect((await api.forms.submission(response!.id)).answers).not.toEqual({})
+    const [template] = await api.templates.list()
+    const detail = await api.templates.get(template!.id)
+    for (const version of [template!.latest!, ...detail.versions]) expect(version).not.toHaveProperty('files')
+    expect(await api.templates.version(detail.versions[0]!.id)).toEqual(detail.latest)
+  })
+})
+
+describe('setup', () => {
+  it('drops the response when another form is chosen, and only then', async () => {
+    await signIn()
+    const { draftRev, brief } = await api.projects.get('prj_wren')
+    const same = await api.projects.updateDraft({ projectId: 'prj_wren', rev: draftRev, patch: { formId: brief.formId } })
+    expect(same.brief).toEqual(brief)
+    const other = await api.projects.updateDraft({ projectId: 'prj_wren', rev: same.draftRev, patch: { formId: 'form_event' } })
+    expect(other.brief).toMatchObject({ formId: 'form_event', submissionId: null, answers: [] })
+  })
 })
 
 describe('AI requests', () => {

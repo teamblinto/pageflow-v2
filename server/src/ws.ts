@@ -8,6 +8,8 @@ import { forwardedIp, siteOf } from './http/security'
 import type { Services } from './services'
 
 const HEARTBEAT_MS = 30_000
+/** How long a client gets to say goodbye when the server stops. One that is asleep never does. */
+const CLOSE_MS = 1500
 const MAX_WATCHED = 50
 /** A client this far behind is disconnected. It gets a fresh snapshot when it returns. */
 const MAX_BUFFERED = 8 * 1024 * 1024
@@ -127,7 +129,13 @@ export function attachWebSocket(server: Server, s: Services): { close: () => Pro
         server.off('upgrade', onUpgrade)
         for (const client of clients) client.ws.close(1001, 'Restarting')
         clients.clear()
-        wss.close(() => resolve())
+        const late = setTimeout(() => {
+          for (const ws of wss.clients) ws.terminate()
+        }, CLOSE_MS)
+        wss.close(() => {
+          clearTimeout(late)
+          resolve()
+        })
       }),
   }
 }

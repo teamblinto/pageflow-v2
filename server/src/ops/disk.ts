@@ -13,8 +13,8 @@ export class Disk {
   isLow(): boolean {
     return this.free() < this.minFree
   }
-  /** Uploads stop before the disk is full, because SQLite needs room to keep working. */
+  /** Uploads and responses stop before the disk is full, because SQLite needs room to keep working. */
   assertSpace(): void {
-    if (this.isLow()) throw new ApiError('network', 'The server is almost out of disk space, so files can’t be saved right now.')
+    if (this.isLow()) throw new ApiError('network', 'The server is almost out of disk space, so nothing new can be saved right now.')
   }
 }

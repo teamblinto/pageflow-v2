@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
-import { keys, storeSaved, useAction, useModels, useRevisions, useThread } from '@/api/queries'
+import { keys, latestThread, storeSaved, useAction, useModels, useRevisions, useThread } from '@/api/queries'
 import { useAiProblem } from '@/chat/aiProblem'
 import { usableModel } from '@/chat/Composer'
 import { useIsMobile } from '@/lib/useMedia'
@@ -39,6 +39,8 @@ export function Builder({ project }: { project: ProjectDetail }) {
   const [panel, setPanel] = useState<Panel>('chat')
   /** Phones show the panel or the page. */
   const [onPage, setOnPage] = useState(false)
+  /** Where History was opened. */
+  const [origin, setOrigin] = useState<{ panel: Panel; onPage: boolean }>({ panel: 'chat', onPage: false })
   const [chosenSize, setSize] = useState<PageSize | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
   const [groups, setGroups] = useState<ReadonlySet<string>>(() => new Set(project.templateVersion?.manifest.sections.slice(0, 1).map((s) => s.key)))
@@ -98,8 +100,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
   }, {
     onSuccess: (next) => {
       setViewing(null)
-      // Streaming may already be ahead of this answer.
-      client.setQueryData<ThreadDetail>(keys.thread(next.id), (now) => (now && now.messages.length > next.messages.length ? now : next))
+      client.setQueryData<ThreadDetail>(keys.thread(next.id), (now) => latestThread(now, next))
     },
   })
   const restore = useAction(async (rev: number) => {
@@ -121,6 +122,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
 
   const show = (next: Panel) => {
     if (next === 'content') setViewing(null)
+    if (next === 'history' && panel !== 'history') setOrigin({ panel, onPage })
     setPanel(next)
     setOnPage(false)
   }
@@ -136,7 +138,8 @@ export function Builder({ project }: { project: ProjectDetail }) {
     setOnPage(true)
   }
   const closeHistory = () => {
-    setPanel('chat')
+    setPanel(origin.panel)
+    setOnPage(origin.onPage)
     setViewing(null)
     focusHistory()
   }

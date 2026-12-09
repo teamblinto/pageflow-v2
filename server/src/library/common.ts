@@ -39,5 +39,12 @@ export function bestMatches<T extends { name: string }>(rows: T[], text: string,
     .map((m) => m.row)
 }
 
+/** At most `max` characters, and no half words unless there are no spaces. */
+export function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text
+  const space = text.slice(0, max + 1).search(/\s\S*$/)
+  // Nor half of an emoji.
+  return text.slice(0, space > 0 ? space : max).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+}
 export const copyName = (name: string) => `${name.slice(0, MAX_NAME - 7).trimEnd()} (copy)`
 export const shortName = (name: string) => name.slice(0, MAX_NAME).trim()

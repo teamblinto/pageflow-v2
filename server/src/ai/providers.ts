@@ -2,18 +2,20 @@ import { ApiError, type ModelOption, type ProviderId } from '@pageflow/shared'
 import type { Db } from '../db'
 import type { Actor } from '../http/context'
 import { workspaceSettings } from '../members/settings'
-import { DAY } from '../util'
 import type { AiProvider } from './contract'
 
-/** In UTC, because the server doesn't know where the reader is. */
-function resetText(resetsAt: string | null): string {
-  if (!resetsAt) return 'later'
-  const at = new Date(resetsAt)
-  const time = `at ${at.toISOString().slice(11, 16)} UTC`
-  return at.getTime() - Date.now() < DAY ? time : `on ${at.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' })} ${time}`
-}
-export const limitError = (name: string, resetsAt: string | null) => new ApiError('ai_limit', `The ${name} plan limit is reached. It resets ${resetText(resetsAt)}.`)
-export const expiredError = (name: string) => new ApiError('ai_unavailable', `The ${name} sign-in has expired. Reconnect it in Settings.`)
+/*
+ * These are stored with the run and read by anyone in the conversation, also much later. So they
+ * don't say when a limit resets or where to reconnect: the app knows that, in the reader's own
+ * time and for the reader's role, and shows it next to them.
+ */
+export const SAVED = 'Everything done so far is saved.'
+type When = 'before' | 'during'
+export const limitError = (name: string, when: When) =>
+  new ApiError('ai_limit', when === 'during' ? `The ${name} plan limit was reached during this reply. ${SAVED} You can go on when the limit resets.` : `The ${name} plan limit is reached. You can use ${name} again when the limit resets.`)
+export const expiredError = (name: string, when: When) =>
+  new ApiError('ai_unavailable', when === 'during' ? `The ${name} sign-in expired during this reply. ${SAVED} You can go on once it is reconnected.` : `The ${name} sign-in has expired. You can use ${name} again once it is reconnected.`)
+export const billingError = (name: string) => new ApiError('ai_unavailable', `${name} isn’t signed in with a subscription, so it can’t be used. ${SAVED} You can go on once it is reconnected with one.`)
 export const turnedOff = () => new ApiError('ai_unavailable', 'The owner has turned off AI for members.')
 
 /** The AI subscriptions of this workspace and who may use them. */
@@ -51,9 +53,9 @@ export class Providers {
   assertUsable(actor: Pick<Actor, 'role'>, modelId: string): AiProvider {
     if (!this.allowed(actor)) throw turnedOff()
     const provider = this.forModel(modelId)
-    const { status, resetsAt } = provider.connection()
-    if (status === 'expired') throw expiredError(provider.name)
-    if (status === 'limited') throw limitError(provider.name, resetsAt)
+    const { status } = provider.connection()
+    if (status === 'expired') throw expiredError(provider.name, 'before')
+    if (status === 'limited') throw limitError(provider.name, 'before')
     if (status !== 'connected') throw new ApiError('ai_unavailable', `${provider.name} isn’t connected. The owner can connect it in Settings.`)
     return provider
   }

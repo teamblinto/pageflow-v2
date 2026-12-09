@@ -1,8 +1,9 @@
-import type { FieldType, FormField } from '@pageflow/shared'
+import { MAX, type FieldType, type FormField } from '@pageflow/shared'
 import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { IconButton } from '@/ui/Button'
 import { Field, Input, Select, Switch, Textarea } from '@/ui/Field'
+import { tooLong } from '../auth/validate'
 import css from './editor.module.css'
 import { OptionsEditor } from './OptionsEditor'
 import { QUESTION_TYPES, TYPE_ORDER } from './questionTypes'
@@ -35,6 +36,7 @@ export function QuestionEditor({ field, first, last, problems, onChange, onMove,
               // eslint-disable-next-line jsx-a11y/no-autofocus
               autoFocus
               rows={1}
+              maxLength={MAX.questionLabel}
               className={css.questionText}
               style={{ minHeight: 'var(--control)' }}
               value={field.label}
@@ -64,12 +66,12 @@ export function QuestionEditor({ field, first, last, problems, onChange, onMove,
       </div>
       {hasOptions(field.type) && <OptionsEditor options={field.options ?? []} onChange={(options) => patch({ options })} error={optionProblem} />}
       <div className={css.pair}>
-        <Field label={section ? 'Text below' : 'Help text'} optional>
+        <Field label={section ? 'Text below' : 'Help text'} error={tooLong(field.help, MAX.questionHelp)} optional>
           {(control) => <Input {...control} value={field.help} onChange={(e) => patch({ help: e.target.value })} />}
         </Field>
         {hasExample(field.type) && (
           <Field label="Example answer" optional>
-            {(control) => <Input {...control} value={field.placeholder ?? ''} onChange={(e) => patch({ placeholder: e.target.value || undefined })} />}
+            {(control) => <Input {...control} maxLength={MAX.placeholder} value={field.placeholder ?? ''} onChange={(e) => patch({ placeholder: e.target.value || undefined })} />}
           </Field>
         )}
       </div>

@@ -1,4 +1,5 @@
 import { ApiError, type Id } from '@pageflow/shared'
+import { network } from '../http/security'
 import type { Core } from '../services'
 import { HOUR, MINUTE } from '../util'
 
@@ -6,11 +7,6 @@ const WINDOW_MS = 15 * MINUTE
 const PER_ADDRESS = 10
 const PER_ACCOUNT = 50
 const RESETS_PER_HOUR = 5
-
-/** One home or server usually has a whole IPv6 /64, so all of it counts as one address. */
-export function network(ip: string): string {
-  return ip.includes(':') ? [...ip.split('::')[0]!.split(':'), '0', '0', '0'].slice(0, 4).join(':') : ip
-}
 
 /**
  * Slows down guessing at one account, on top of the limit per address in `rpc.ts`.

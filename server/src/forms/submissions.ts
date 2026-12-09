@@ -1,53 +1,60 @@
-import { ApiError, type Answers, type FormSchema, type Id, type Submission } from '@pageflow/shared'
+import { ApiError, type Answers, type Id, type Submission, type SubmissionSummary } from '@pageflow/shared'
 import { assertOwner, type Actor } from '../http/context'
 import { removeVisitorFiles } from '../media/store'
 import type { Services } from '../services'
 import { getForm, parseSchema } from './rows'
 
+/** Far more than an agency's form gets, and still little enough to list and back up. */
+const MAX_RESPONSES = 10_000
+const MAX_FORM_BYTES = 200 * 1024 * 1024
+
 interface Row {
   id: Id
   form_id: Id
   form_version_id: Id
-  answers: string
   label: string
   created_at: string
 }
 const missing = () => new ApiError('not_found', 'This response doesn’t exist.')
 
-const view = (r: Row, schema: FormSchema, usedByProjectIds: Id[]): Submission => ({
+/** Throws when a form has taken all it can. Deleting responses makes room again. */
+export function assertRoom(s: Services, formId: Id): void {
+  // Unlike `length`, this doesn't read the answers.
+  const { responses, bytes } = s.db.one<{ responses: number; bytes: number }>('SELECT count(*) AS responses, coalesce(sum(octet_length(answers)), 0) AS bytes FROM submissions WHERE form_id = ?', formId)!
+  if (responses >= MAX_RESPONSES || bytes >= MAX_FORM_BYTES) throw new ApiError('expired', 'This form is full and can’t take more responses. Contact the person who gave you the link.')
+}
+
+const summary = (r: Row, usedByProjectIds: Id[]): SubmissionSummary => ({
   id: r.id,
   formId: r.form_id,
   formVersionId: r.form_version_id,
-  schema,
-  answers: JSON.parse(r.answers) as Answers,
   label: r.label,
   createdAt: r.created_at,
   usedByProjectIds,
 })
 
-/** Newest first. */
-export function listSubmissions(s: Services, formId: Id): Submission[] {
+/** Newest first. Never selects the answers: all of a form's together can be 200 MB. */
+export function listSubmissions(s: Services, formId: Id): SubmissionSummary[] {
   getForm(s, formId)
-  const schemas = new Map(s.db.all<{ id: Id; schema: string }>('SELECT id, schema FROM form_versions WHERE form_id = ?', formId).map((v) => [v.id, parseSchema(v.schema)]))
   const projects = s.db.all<{ id: Id; submission_id: Id }>(
     'SELECT p.id, p.submission_id FROM projects p JOIN submissions s ON s.id = p.submission_id WHERE s.form_id = ? AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid',
     formId,
   )
   const usedBy = Map.groupBy(projects, (p) => p.submission_id)
   return s.db
-    .all<Row>('SELECT * FROM submissions WHERE form_id = ? ORDER BY created_at DESC, rowid DESC', formId)
-    .map((r) => view(r, schemas.get(r.form_version_id)!, (usedBy.get(r.id) ?? []).map((p) => p.id)))
+    .all<Row>('SELECT id, form_id, form_version_id, label, created_at FROM submissions WHERE form_id = ? ORDER BY created_at DESC, rowid DESC', formId)
+    .map((r) => summary(r, (usedBy.get(r.id) ?? []).map((p) => p.id)))
 }
 
 /** A response of a deleted form stays readable from the projects that were made with it, and nowhere else. */
 export function getSubmission(s: Services, id: Id): Submission {
-  const row = s.db.one<Row & { schema: string; deleted_at: string | null }>(
+  const row = s.db.one<Row & { answers: string; schema: string; deleted_at: string | null }>(
     'SELECT s.*, v.schema, f.deleted_at FROM submissions s JOIN form_versions v ON v.id = s.form_version_id JOIN forms f ON f.id = s.form_id WHERE s.id = ?',
     id,
   )
   const projects = s.db.all<{ id: Id }>('SELECT id FROM projects WHERE submission_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid', id).map((p) => p.id)
   if (!row || (row.deleted_at && projects.length === 0)) throw missing()
-  return view(row, parseSchema(row.schema), projects)
+  return { ...summary(row, projects), schema: parseSchema(row.schema), answers: JSON.parse(row.answers) as Answers }
 }
 
 /**

@@ -4,7 +4,8 @@ import { assertOwner, type Actor } from '../../../http/context'
 import type { Services } from '../../../services'
 import { defineTool, ToolError, type AnyTool } from '../../contract'
 import { ask, formRef, id, part, projectRef, refOf, templateRef } from '../access'
-import { dataPart, day, output, plural, rows } from '../text'
+import { rows } from '../details'
+import { dataPart, day, output, plural } from '../text'
 
 const kind = z.enum(['project', 'form', 'template'])
 type Kind = z.infer<typeof kind>

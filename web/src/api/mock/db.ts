@@ -51,6 +51,8 @@ export interface SubmissionRow {
   formVersionId: Id
   answers: Answers
   createdAt: string
+  /** Made up by the visitor's page. Sample responses have none. */
+  requestKey?: string
 }
 export interface TemplateRow extends Deletable {
   id: Id

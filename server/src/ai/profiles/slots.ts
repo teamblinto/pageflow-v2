@@ -2,6 +2,7 @@ import { isImage, isList, type ImageValue, type PageContent, type ScalarSlotValu
 import { slotValue } from '@pageflow/shared/rpc'
 import { z } from 'zod'
 import { ToolError } from '../contract'
+import type { Detail } from './details'
 import { clip } from './text'
 
 /** Page content as the model reads and writes it. The rules themselves are in the projects service. */
@@ -123,12 +124,25 @@ export function difference({ manifest }: Pick<PageRules, 'manifest'>, before: Pa
   }
 }
 
-/** For the question before a change: each new value as it was sent. */
-export function changeDetails(change: PageChange): { label: string; value: string }[] {
+const scalarText = (value: ScalarSlotValue) => (typeof value === 'string' ? value : isImage(value) ? `${value.src}\nAlt text: ${value.alt || '(none)'}` : value.href)
+const valueText = (value: SlotValue) =>
+  isList(value) ? value.map((item, i) => [`Item ${i + 1}`, ...Object.entries(item).map(([field, v]) => `${field}: ${scalarText(v)}`)].join('\n')).join('\n\n') : scalarText(value)
+
+/** For the question before a change: each new value as it was sent, and what it replaces. */
+export function changeDetails({ sample, manifest }: PageRules, content: PageContent | null, change: PageChange): Detail[] {
+  const base = content ?? sample
+  const now = (key: string): string => {
+    const [, list = '', index, field = ''] = ITEM_FIELD.exec(key) ?? []
+    const items = base.slots[list]
+    const item = items && isList(items) ? items[Number(index)]?.[field] : undefined
+    if (item !== undefined) return valueText(isImage(item) ? short(sample, [list, field], item) : item)
+    const value = base.slots[key]
+    return value === undefined ? '' : valueText(withPictures(key, value, (place, image) => short(sample, place, image)))
+  }
   return [
-    ...Object.entries(change.slots ?? {}).map(([key, value]) => ({ label: key, value: typeof value === 'string' ? value : JSON.stringify(value) })),
+    ...Object.entries(change.slots ?? {}).map(([key, value]) => ({ label: key, value: valueText(value), before: now(key) })),
     ...(change.hide?.length ? [{ label: 'Hide', value: change.hide.join(', ') }] : []),
     ...(change.show?.length ? [{ label: 'Show', value: change.show.join(', ') }] : []),
-    ...Object.entries(change.theme ?? {}).map(([name, value]) => ({ label: name, value })),
+    ...Object.entries(change.theme ?? {}).map(([name, value]) => ({ label: name, value, before: base.variables[name] ?? manifest.variables.find((v) => v.name === name)?.default ?? '' })),
   ]
 }

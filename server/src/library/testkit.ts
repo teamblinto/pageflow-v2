@@ -1,6 +1,7 @@
 import { ApiError, blankTemplate, type ApiErrorCode, type Id, type PageContent, type ProjectDetail, type TemplateFiles, type TrashItem } from '@pageflow/shared'
 import { vi } from 'vitest'
 import { setup, type TestContext } from '../../test/helpers'
+import { saveWorkspaceSettings } from '../members/settings'
 import type { Media, Preview, Services, Threads } from '../services'
 import { newId, nowIso } from '../util'
 
@@ -73,13 +74,13 @@ export function kit(replace: Partial<Services> = {}): Kit {
       media: { find } as unknown as Media,
       previews: { checkSoon } as unknown as Preview,
       threads: { openBuild, stopRuns } as unknown as Threads,
-      workspace: { get: () => ({ defaultPrompt: 'The default prompt.' }) } as unknown as Services['workspace'],
       publishing: { unpublish } as unknown as Services['publishing'],
       forms: { trashed: (): TrashItem[] => [], search: () => [] } as unknown as Services['forms'],
       ...replace,
     },
   })
   connect(t)
+  saveWorkspaceSettings(t.db, { defaultPrompt: 'The default prompt.' })
   return Object.assign(t, { openBuild, checkSoon, stopRuns })
 }
 
@@ -103,6 +104,9 @@ export async function addTemplate(t: TestContext, name = 'Plain', from = files()
   const { latest, ...rest } = await t.templates.publishVersion(t.member, id, 'First')
   return { ...rest, latest: latest! }
 }
+/** Changes a project's own template, starting from the version it has now. */
+export const ownVersion = async (t: TestContext, projectId: Id, next: TemplateFiles) =>
+  t.templates.createProjectVersion(t.member, { projectId, baseVersionId: (await t.projects.get(t.member, projectId)).templateVersion!.id, files: next })
 export async function draftWith(t: TestContext, versionId: Id): Promise<ProjectDetail> {
   const project = await t.projects.create(t.member, { prompt: 'Build it' })
   return t.projects.updateDraft(t.member, { projectId: project.id, rev: project.draftRev, patch: { templateVersionId: versionId, name: 'Brightwell' } })

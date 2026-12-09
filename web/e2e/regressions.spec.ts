@@ -246,3 +246,97 @@ test.describe('200% text on a phone', () => {
       expect(cut).toEqual([])
     })
 })
+
+test('a message shown while a dialog closes doesn’t take the app down', async ({ page }) => {
+  await open(page, '/templates/tpl_studio')
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByText('Edit details').click()
+  const details = page.getByRole('dialog', { name: 'Template details' })
+  await details.getByLabel('Name').fill('Studio two')
+  await details.getByRole('button', { name: 'Save' }).click()
+  await expect(details).toBeHidden()
+  await expect(page.getByText('Details saved')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Studio two' })).toBeVisible()
+})
+
+test('closing History goes back to where it was opened', async ({ page }) => {
+  await content(page, '/projects/prj_harbour')
+  const history = page.getByRole('button', { name: 'History', exact: true })
+  await history.click()
+  await expect(page.getByRole('radio', { name: 'Content' })).toBeHidden()
+  await history.click()
+  await expect(page.getByRole('radio', { name: 'Content' })).toBeChecked()
+})
+
+test('a screen that couldn’t be downloaded is tried again, then asks for a reload', async ({ page }) => {
+  let failures = 1
+  await page.route('**/assets/ChatPage-*.js', (route) => (failures-- > 0 ? route.abort() : route.continue()))
+  await open(page, '/chat')
+  await expect(page.locator('a[href^="/chat/"]').first()).toBeVisible()
+  expect(failures).toBeLessThan(0)
+  failures = Infinity
+  await page.reload()
+  await expect(page.getByText('Reload to open this screen')).toBeVisible()
+  failures = 0
+  await page.getByRole('button', { name: 'Reload' }).click()
+  await expect(page.locator('a[href^="/chat/"]').first()).toBeVisible()
+})
+
+test('someone in a project that was deleted is told, and keeps what they typed', async ({ page, context }) => {
+  await content(page, '/projects/prj_harbour')
+  await page.locator('summary').evaluateAll((all) => all.forEach((s) => ((s.parentElement as HTMLDetailsElement).open = true)))
+  const other = await context.newPage()
+  await other.goto('/')
+  await other.getByRole('button', { name: /Harbour & Oak/ }).first().click()
+  await other.getByRole('menuitem', { name: 'Delete' }).click()
+  const title = page.getByRole('textbox', { name: 'Title' }).first()
+  await title.fill('Typed at the last moment')
+  await other.getByRole('button', { name: 'Delete project' }).click()
+  await expect(page.getByRole('heading', { name: 'This was deleted' })).toBeVisible()
+  await expect(title).toBeHidden()
+  if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/deleted.png` })
+  await page.getByRole('button', { name: 'Show what was open' }).click()
+  await expect(title).toHaveValue('Typed at the last moment')
+  await expect(page.getByText('nothing here can be saved')).toBeVisible()
+  if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/deleted-shown.png` })
+})
+
+for (const width of [1440, 390])
+  test(`long replies and requests stay inside a screen of ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await open(page, '/chat/th_chat_1')
+    await expect(page.getByText('What do the latest briefs have in common?')).toBeVisible()
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => { const r = indexedDB.open('pageflow-mock', 1); r.onsuccess = () => resolve(r.result) })
+      const store = db.transaction('kv', 'readwrite').objectStore('kv')
+      const data = await new Promise<{ messages: { id: string; parts: unknown[] }[] }>((resolve) => { const r = store.get('db'); r.onsuccess = () => resolve(r.result as never) })
+      const cells = (text: string) => `| ${Array.from({ length: 8 }, (_, i) => `${text} ${i}`).join(' | ')} |`
+      const code = `<main>\n${'  <p>A line of the page</p>\n'.repeat(60)}</main>`
+      const details = [{ label: 'Name', before: 'Studio', value: 'Studio two' }, { label: 'index.html', before: code, value: `${code}<script src="https://cdn.example.com/${'a'.repeat(300)}.js"></script>` }]
+      const target = { kind: 'template', id: 'tpl_studio', label: 'Studio' }
+      const parts = [
+        { type: 'tool', id: 'once', label: 'Created a share link', detail: '', status: 'done', target: null, once: `https://pages.example.com/share/${'x'.repeat(60)}` },
+        { type: 'text', text: `## What I found\n\nSee [the guide](https://example.com/guide).\n\n${cells('Column')}\n${'| --- '.repeat(8)}|\n${cells('A longer value')}\n\n1. One\n2. Two` },
+        { type: 'confirmation', id: 'conf', kind: 'destructive', title: 'Change the template “Studio”?', confirmLabel: 'Make the change', target, details, status: 'pending', expiresAt: new Date(Date.now() + 300_000).toISOString(), decidedBy: null },
+      ]
+      for (const m of data.messages) if (m.id === 'th_chat_1_2') m.parts = parts
+      await new Promise((resolve) => { store.put(data, 'db').onsuccess = resolve })
+      db.close()
+    })
+    await page.reload()
+    await expect(page.getByRole('table')).toBeVisible()
+    const inside = () => page.evaluate(() => {
+      const wide = [...document.querySelectorAll<HTMLElement>('main button, main input, main pre, main h2, main [role="region"]')]
+      return [document.documentElement.scrollWidth <= innerWidth, wide.filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > innerWidth + 1).map((el) => el.outerHTML.slice(0, 100))]
+    })
+    expect(await inside()).toEqual([true, []])
+    if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/reply-${width}.png` })
+    const table = page.getByRole('region', { name: 'Table' })
+    await table.scrollIntoViewIfNeeded()
+    if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/table-${width}.png` })
+    expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    await page.getByRole('button', { name: /^Show all, .* of index.html, new$/ }).click()
+    await expect(page.getByRole('region', { name: 'index.html, new' })).toContainText('cdn.example.com')
+    expect(await inside()).toEqual([true, []])
+    if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/open-${width}.png` })
+  })

@@ -1,20 +1,26 @@
-import { ApiError, type FormDetail, type FormSchema, type FormSummary, type Id } from '@pageflow/shared'
+import { ApiError, MAX, type FormDetail, type FormSchema, type FormSummary, type Id } from '@pageflow/shared'
 import { invalid, notFound } from '../http/errors'
 import type { Actor } from '../http/context'
+import { network } from '../http/security'
+import { workspaceSettings } from '../members/settings'
 import type { Services } from '../services'
-import { HOUR, newId, nowIso } from '../util'
+import { DAY, HOUR, newId, nowIso } from '../util'
 import { checkAnswers, labelOf } from './answers'
 import { createFormLibrary } from './library'
 import { findVersion, getForm, openForm, parseSchema, toVersion, type FormRow } from './rows'
 import { checkDraft, checkPublishable, newSchema } from './schema'
-import { getSubmission, listSubmissions, purgeSubmission } from './submissions'
+import { assertRoom, getSubmission, listSubmissions, purgeSubmission } from './submissions'
 import { cleanUploads, waitingUploads } from './uploads'
 
-const MAX_TITLE = 200
 const COPY = ' (copy)'
+/** Of one response, as it is stored. */
+const MAX_ANSWERS = 200_000
+/** Per day, form and network: plenty for an office, and far too little to fill a form. */
+const DAILY_RESPONSES = 100
+const DAILY_BYTES = 5 * 1024 * 1024
 
 type SummaryRow = FormRow & { responses: number; last_response_at: string | null }
-/** Everything a list needs in one query. `submissions_form` covers the two lookups. */
+/** Everything a list needs in one query. `submissions_list` covers the two lookups. */
 const SUMMARY = `SELECT f.*, (SELECT count(*) FROM submissions WHERE form_id = f.id) AS responses,
   (SELECT max(created_at) FROM submissions WHERE form_id = f.id) AS last_response_at FROM forms f WHERE f.deleted_at IS NULL`
 
@@ -32,9 +38,6 @@ function toSummary(r: SummaryRow): FormSummary {
     createdBy: r.created_by,
   }
 }
-
-/** Any role may read the workspace's name, and visitors see nothing else of it. */
-const VISITOR: Actor = { userId: '', role: 'member', name: '' }
 
 export function createForms(s: Services): Pick<Services, 'forms' | 'publicForms'> {
   const { db, bus, audit } = s
@@ -103,29 +106,40 @@ export function createForms(s: Services): Pick<Services, 'forms' | 'publicForms'
         }),
       duplicate: (actor, formId) => {
         const draft = parseSchema(getForm(s, formId).draft)
-        return add(actor, { ...draft, title: `${draft.title.slice(0, MAX_TITLE - COPY.length)}${COPY}` })
+        return add(actor, { ...draft, title: `${draft.title.slice(0, MAX.formTitle - COPY.length)}${COPY}` })
       },
       submissions: (_actor, formId) => listSubmissions(s, formId),
       submission: (_actor, id) => getSubmission(s, id),
       purgeSubmission: (actor, id) => purgeSubmission(s, actor, id),
     },
     publicForms: {
-      async get(_rc, publicId) {
-        const { version } = openForm(s, publicId, 'This form is closed.')
-        const { name } = await s.workspace.get(VISITOR)
-        return { publicId, versionId: version.id, schema: version.schema, workspaceName: name }
+      get(_rc, publicId) {
+        const { formId, version } = openForm(s, publicId, 'This form is closed.')
+        // Now, not after someone has answered everything.
+        assertRoom(s, formId)
+        return { publicId, versionId: version.id, schema: version.schema, workspaceName: workspaceSettings(db).name }
       },
-      submit(_rc, { publicId, versionId, answers: input, trap }) {
+      submit(rc, { publicId, versionId, key, answers: input, trap }) {
         // Only bots fill this in. They get the same answer as everyone else.
         if (trap) return
         db.tx(() => {
+          // This one already arrived, but its sender didn't hear so. That stays true whatever happened to the form since.
+          if (db.one('SELECT 1 FROM submissions s JOIN forms f ON f.id = s.form_id WHERE f.public_id = ? AND s.request_key = ?', publicId, key)) return
+          s.disk.assertSpace()
           const { formId, version } = openForm(s, publicId)
+          assertRoom(s, formId)
           if (version.id !== versionId) throw new ApiError('conflict', 'The questions changed while you were answering. Reload the page to see them.')
           const uploads = waitingUploads(s, formId)
           const { answers, problems } = checkAnswers(version.schema, input, (address) => uploads.take(address))
           if (Object.keys(problems).length > 0) throw invalid(problems)
+          const stored = JSON.stringify(answers)
+          if (stored.length > MAX_ANSWERS) throw new ApiError('invalid', 'Together, your answers are too long. About 200,000 characters fit, so shorten the longest ones.')
+          const from = `${formId}:${network(rc.ip)}`
+          const refusal = 'This form got too many responses from your network today. Try again tomorrow.'
+          s.limiter.take(`responses:${from}`, DAILY_RESPONSES, DAY, { refusal })
+          s.limiter.take(`response-bytes:${from}`, DAILY_BYTES, DAY, { refusal, amount: Buffer.byteLength(stored) })
           const id = newId('sub')
-          db.insert('submissions', { id, form_id: formId, form_version_id: version.id, answers: JSON.stringify(answers), label: labelOf(version.schema, answers), created_at: nowIso() })
+          db.insert('submissions', { id, form_id: formId, form_version_id: version.id, answers: stored, label: labelOf(version.schema, answers), created_at: nowIso(), request_key: key })
           uploads.attach(id)
           bus.change('submissions', id)
           bus.change('forms', formId)

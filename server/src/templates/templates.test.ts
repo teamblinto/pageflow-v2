@@ -2,8 +2,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { blankTemplate, skeletonOf, type TemplateFiles } from '@pageflow/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTemplates } from '.'
 import { call, tempDir } from '../../test/helpers'
-import { addTemplate, audited, builtWith, draftWith, files, filled, kit, problem, type Kit } from '../library/testkit'
+import { addTemplate, audited, builtWith, draftWith, files, filled, kit, ownVersion, problem, type Kit } from '../library/testkit'
 import { sha256 } from '../util'
 
 let t: Kit
@@ -50,7 +51,8 @@ describe('drafts and versions', () => {
     ['a sample picture that doesn’t exist', html('<img data-pf-image="pic" src="photo.jpg" alt="">'), /isn’t part of the template/],
     ['a sample upload that doesn’t exist', html('<img data-pf-image="pic" src="/media/nope.webp" alt="">'), /needs an uploaded image/],
     ['HTML that can’t be reproduced', html('<pre>\n\na</pre>'), /changes when a browser reads it/],
-    ['thousands of nested tags', html('<div>'.repeat(20_000)), /too many tags inside each other/],
+    ['thousands of nested tags', html('<div>'.repeat(20_000)), /too many elements, or too many inside each other/],
+    ['tags that repeat in every paragraph', html(`<p>${Array.from({ length: 3000 }, (_, i) => `<b a${i}>`).join('')}</p>${'<p>x'.repeat(3000)}`), /too many elements, or too many inside each other/],
   ])('won’t publish %s', async (_name, bad, message) => {
     const { id } = await t.templates.create(t.member, { name: 'Bad', description: '', category: '', files: bad })
     const errors = (await t.templates.validate(t.member, bad)).filter((i) => i.severity === 'error')
@@ -73,7 +75,22 @@ describe('drafts and versions', () => {
     const list = await t.templates.list(t.member)
     expect(queries.flatMap((q) => q.mock.calls).length).toBeLessThanOrEqual(2)
     expect(list.map((x) => [x.name, x.projectCount, x.latest?.number])).toEqual([['Used', 1, 1], ['T3', 0, 1], ['T2', 0, 1], ['T1', 0, 1], ['T0', 0, 1]])
-    expect(list[0]?.latest?.files).toEqual(files())
+  })
+
+  it('reads and sends files only of the version someone looks at', async () => {
+    const { id, latest, draftRev } = await addTemplate(t, 'Plain', files('<p data-pf-text="old">Old</p>'))
+    await t.templates.saveDraft(t.member, { templateId: id, rev: draftRev, files: files() })
+    await t.templates.publishVersion(t.member, id, 'Second')
+    // Broken on purpose: whoever reads these files fails.
+    t.db.run("UPDATE template_versions SET files = 'x', manifest = 'x', sample = 'x' WHERE id = ?", latest.id)
+    const fresh = createTemplates(t)
+    const detail = await fresh.get(t.member, id)
+    expect(detail.latest?.files).toEqual(files())
+    const words = ['createdAt', 'createdBy', 'id', 'notes', 'number', 'projectId', 'templateId']
+    expect(detail.versions.map((v) => [v.number, Object.keys(v).sort()])).toEqual([[2, words], [1, words]])
+    t.db.run("UPDATE template_versions SET files = 'x'")
+    const [listed] = await createTemplates(t).list(t.member)
+    expect([listed?.latest?.number, Object.keys(listed!.latest!).sort()]).toEqual([2, words])
   })
 })
 
@@ -83,7 +100,7 @@ describe('versions for one project', () => {
   it('belong to that project and stay out of the template', async () => {
     const template = await addTemplate(t)
     const project = await builtWith(t, template.latest.id)
-    const version = await call(t, t.member, 'templates.createProjectVersion', project.id, changed)
+    const version = await call(t, t.member, 'templates.createProjectVersion', { projectId: project.id, baseVersionId: template.latest.id, files: changed })
     expect(version).toMatchObject({ projectId: project.id, templateId: template.id, number: 1, notes: 'Only for Brightwell' })
     const detail = await t.templates.get(t.member, template.id)
     expect([detail.versions.length, detail.latest?.id, detail.projectCount]).toEqual([1, template.latest.id, 1])
@@ -96,7 +113,7 @@ describe('versions for one project', () => {
   it('can’t be used by another project', async () => {
     const template = await addTemplate(t)
     const mine = await draftWith(t, template.latest.id)
-    const version = await t.templates.createProjectVersion(t.member, mine.id, changed)
+    const version = await ownVersion(t, mine.id, changed)
     // A setup screen that was already open can't undo the choice unnoticed.
     expect(await t.projects.get(t.member, mine.id)).toMatchObject({ status: 'draft', rev: 0, draftRev: mine.draftRev + 1, templateVersion: { id: version.id } })
     const refused = { code: 'invalid', fields: { templateVersionId: 'This template version doesn’t exist.' } }
@@ -107,15 +124,25 @@ describe('versions for one project', () => {
     expect((await t.projects.get(t.member, built.id)).rev).toBe(1)
   })
 
+  it('keep what someone else changed in the meantime', async () => {
+    const template = await addTemplate(t)
+    const { id } = await builtWith(t, template.latest.id)
+    const save = (as: typeof t.owner, text: string) => call(t, as, 'templates.createProjectVersion', { projectId: id, baseVersionId: template.latest.id, files: { ...changed, 'script.js': text } })
+    const first = await save(t.member, '// member')
+    expect(await problem(() => save(t.owner, '// owner'))).toMatchObject({ code: 'conflict', message: expect.stringContaining('changed while you were editing') as string })
+    expect(await t.projects.get(t.member, id)).toMatchObject({ rev: 2, templateVersion: { id: first.id, files: { 'script.js': '// member' } } })
+  })
+
   it('need a template, valid files and no running build', async () => {
     const template = await addTemplate(t)
     const empty = await t.projects.create(t.member, { prompt: 'x' })
-    expect(await problem(() => t.templates.createProjectVersion(t.member, empty.id, changed))).toMatchObject({ code: 'invalid', message: 'Choose a template first.' })
-    expect(await problem(() => t.templates.createProjectVersion(t.member, 'prj_none', changed))).toMatchObject({ code: 'not_found' })
+    const make = (projectId: string, next = changed) => t.templates.createProjectVersion(t.member, { projectId, baseVersionId: template.latest.id, files: next })
+    expect(await problem(() => make(empty.id))).toMatchObject({ code: 'invalid', message: 'Choose a template first.' })
+    expect(await problem(() => make('prj_none'))).toMatchObject({ code: 'not_found' })
     const draft = await draftWith(t, template.latest.id)
-    expect(await problem(() => t.templates.createProjectVersion(t.member, draft.id, html('<iframe></iframe>')))).toMatchObject({ code: 'invalid' })
+    expect(await problem(() => make(draft.id, html('<iframe></iframe>')))).toMatchObject({ code: 'invalid' })
     await t.projects.confirmBuild(t.member, draft.id)
-    expect(await problem(() => t.templates.createProjectVersion(t.member, draft.id, changed))).toMatchObject({ code: 'conflict', message: 'Wait for the build to finish.' })
+    expect(await problem(() => make(draft.id))).toMatchObject({ code: 'conflict', message: 'Wait for the build to finish.' })
     expect(t.db.all('SELECT 1 FROM template_versions')).toHaveLength(1)
   })
 })

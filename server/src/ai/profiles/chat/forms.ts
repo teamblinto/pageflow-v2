@@ -1,4 +1,4 @@
-import type { AnswerValue, FormDetail, FormField, FormSchema, Id, Submission } from '@pageflow/shared'
+import { MAX, type AnswerValue, type FormDetail, type FormField, type FormSchema, type Id, type Submission } from '@pageflow/shared'
 import { z } from 'zod'
 import { checkPublishable, hasOptions } from '../../../forms/schema'
 import type { Actor } from '../../../http/context'
@@ -6,24 +6,25 @@ import type { Services } from '../../../services'
 import { newId } from '../../../util'
 import { defineTool, ToolError, type AnyTool } from '../../contract'
 import { ask, formRef, id, part, responseRef, rev } from '../access'
+import { rows, type Detail } from '../details'
 import { fileLine } from '../page'
-import { dataPart, day, output, plural, rows } from '../text'
+import { dataPart, day, output, plural } from '../text'
 
 const form = id.describe('Form id')
 const formRev = rev.describe('Form revision from read_form or your last change')
 const question = z.strictObject({
   type: z.enum(['short_text', 'long_text', 'email', 'url', 'phone', 'number', 'date', 'choice', 'checkboxes', 'dropdown', 'file', 'section']).describe('section is a heading'),
-  label: z.string().min(1).max(500),
-  help: z.string().max(2000).optional(),
+  label: z.string().min(1).max(MAX.questionLabel),
+  help: z.string().max(MAX.questionHelp).optional(),
   required: z.boolean().optional(),
-  options: z.array(z.string().max(300)).max(100).optional().describe('choice, checkboxes, dropdown: at least two'),
-  placeholder: z.string().max(300).optional(),
+  options: z.array(z.string().max(MAX.option)).max(MAX.options).optional().describe('choice, checkboxes, dropdown: at least two'),
+  placeholder: z.string().max(MAX.placeholder).optional(),
 })
-const title = z.string().min(1).max(200)
+const title = z.string().min(1).max(MAX.formTitle)
 const texts = {
-  description: z.string().max(5000).optional(),
-  submitLabel: z.string().max(60).optional(),
-  thanksMessage: z.string().max(2000).optional(),
+  description: z.string().max(MAX.formDescription).optional(),
+  submitLabel: z.string().max(MAX.submitLabel).optional(),
+  thanksMessage: z.string().max(MAX.thanksMessage).optional(),
 }
 const changes = {
   title: title.optional(),
@@ -69,6 +70,28 @@ function changed(draft: FormSchema, c: Changes): FormSchema {
 
 const questionLine = (f: FormField) =>
   [`- ${f.id} [${f.type}${f.required ? ', required' : ''}] ${f.label}`, f.help && `help: ${f.help}`, f.options && `options: ${f.options.join(' / ')}`, f.placeholder && `placeholder: ${f.placeholder}`].filter(Boolean).join(' | ')
+/** Everything a visitor sees of a question. */
+const questionText = (f: FormField) =>
+  [f.label, `Type: ${f.type.replace('_', ' ')}${f.required ? ', required' : ''}`, f.help && `Help: ${f.help}`, f.placeholder && `Placeholder: ${f.placeholder}`, ...(f.options?.length ? ['Options:', ...f.options.map((o) => `- ${o}`)] : [])].filter(Boolean).join('\n')
+const TEXTS = [['Title', 'title'], ['Description', 'description'], ['Button', 'submitLabel'], ['After sending', 'thanksMessage']] as const
+/** For questions to the member: everything that differs between two versions of a form. Without an old one, the whole form. */
+function formDetails(old: FormSchema | null, next: FormSchema): Detail[] {
+  const before = new Map(old?.fields.map((f) => [f.id, f]))
+  const left = new Set(next.fields.map((f) => f.id))
+  const added = next.fields.filter((f) => !before.has(f.id))
+  const edited = next.fields.filter((f) => before.has(f.id) && questionText(before.get(f.id)!) !== questionText(f))
+  const removed = old?.fields.filter((f) => !left.has(f.id)) ?? []
+  const names = (fields: FormField[]) => fields.map((f) => f.label).join('\n')
+  // Where they would be if nothing was moved: what stays in its order, then what is new.
+  const expected = [...(old?.fields.filter((f) => left.has(f.id)) ?? []), ...added].map((f) => f.id)
+  return [
+    ...TEXTS.flatMap(([label, key]) => (old?.[key] === next[key] || (!old && !next[key]) ? [] : [{ label, value: next[key], before: old?.[key] ?? '' }])),
+    ...edited.map((f, i) => ({ label: `Changed question ${i + 1}`, value: questionText(f), before: questionText(before.get(f.id)!) })),
+    ...added.map((f, i) => ({ label: `${old ? 'New question' : 'Question'} ${i + 1}`, value: questionText(f) })),
+    ...(removed.length ? [{ label: 'Remove', value: names(removed) }] : []),
+    ...(next.fields.some((f, i) => f.id !== expected[i]) ? [{ label: 'New order', value: names(next.fields) }] : []),
+  ]
+}
 const asked = (schema: FormSchema) => schema.fields.filter((f) => f.type !== 'section')
 
 export function formTools(s: Services): AnyTool[] {
@@ -121,7 +144,7 @@ export function formTools(s: Services): AnyTool[] {
     }),
 
     defineTool({
-      name: 'create_form', effect: 'write', input: { title, ...texts, questions: z.array(question).min(1).max(100) },
+      name: 'create_form', effect: 'write', input: { title, ...texts, questions: z.array(question).min(1).max(MAX.questions) },
       description: 'Creates a form as a draft. Visitors see it only after publish_form. Ask for the business name first: the first written answer becomes the response’s name.',
       label: () => 'Creating a form',
       target: () => null,
@@ -143,20 +166,8 @@ export function formTools(s: Services): AnyTool[] {
       target: (args, { actor }) => formRef(current(actor, args.form, args.rev)),
       confirm: ({ form: formId, rev: _rev, ...c }, { actor }) => {
         const now = get(actor, formId)
-        // Ids that don't exist are found out before anyone is asked.
-        changed(now.draft, c)
-        const name = (q: Id) => now.draft.fields.find((f) => f.id === q)?.label ?? q
-        const text = (label: string, value: string | undefined) => (value === undefined ? [] : [{ label, value }])
-        return {
-          title: `Edit the form “${formRef(now).label}”?`, confirmLabel: 'Make the change',
-          details: rows([
-            ...text('Title', c.title), ...text('Description', c.description), ...text('Button', c.submitLabel), ...text('After sending', c.thanksMessage),
-            ...(c.change ?? []).map(({ id: q, ...patch }, i) => ({ label: `Changed question ${i + 1}`, value: `${name(q)}: ${JSON.stringify(patch)}` })),
-            ...(c.add ?? []).map((q, i) => ({ label: `New question ${i + 1}`, value: `${q.label} (${q.type.replace('_', ' ')}${q.options ? `: ${q.options.join(', ')}` : ''})` })),
-            ...(c.remove?.length ? [{ label: 'Remove', value: c.remove.map(name).join(', ') }] : []),
-            ...(c.order ? [{ label: 'New order', value: c.order.map(name).join(', ') }] : []),
-          ]),
-        }
+        // Ids that don't exist are found out here, before anyone is asked.
+        return { title: `Edit the form “${formRef(now).label}”?`, confirmLabel: 'Make the change', details: rows(formDetails(now.draft, changed(now.draft, c))) }
       },
       run: ({ form: formId, rev: seen, ...c }, { actor }) => saved(ask(s, actor, 'forms.saveDraft', { formId, rev: seen, draft: changed(current(actor, formId, seen).draft, c) })),
     }),
@@ -175,7 +186,7 @@ export function formTools(s: Services): AnyTool[] {
         const open = now.status === 'open'
         return {
           title: open ? `Publish the changes to “${now.title}”?` : `Open “${now.title}” for answers?`, confirmLabel: open ? 'Publish changes' : 'Open form',
-          details: rows([{ label: 'Link', value: link(now) }, { label: 'Visitors', value: 'Anyone with the link can answer' }, { label: plural(asked(now.draft).length, 'question'), value: asked(now.draft).map((f) => f.label).join(', ') }]),
+          details: rows([{ label: 'Link', value: link(now) }, { label: 'Visitors', value: 'Anyone with the link can answer' }, { label: plural(asked(now.draft).length, 'question'), value: asked(now.draft).map((f) => f.label).join(', ') }, ...formDetails(now.live?.schema ?? null, now.draft)]),
         }
       },
       run: (args, { actor }) => {

@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { RpcServices, Services } from '../services'
 import { ownerOnly, type AppEnv, type RequestContext } from './context'
-import { LIMITS } from './security'
+import { LIMITS, network } from './security'
 
 /** Templates are three files of up to 1.5 MB. Visitors send only answers. */
 const MEMBER_BODY = 12 * 1024 * 1024
@@ -24,7 +24,7 @@ const VISITOR_GROUPS = new Set(['auth', 'publicForms'])
 /** Runs one declared method: rate limit, permission, arguments, service. */
 export async function callRpc(s: Services, rc: RequestContext, method: RpcMethod, input: unknown): Promise<unknown> {
   const def = rpc[method]
-  const who = rc.maybeActor ? `u:${rc.maybeActor.userId}` : `ip:${rc.ip}`
+  const who = rc.maybeActor ? `u:${rc.maybeActor.userId}` : `ip:${network(rc.ip)}`
   s.limiter.take(`all:${who}`, LIMITS[rc.maybeActor ? 'member' : 'visitor'])
   if ('limit' in def && def.limit) s.limiter.take(`${def.limit}:${who}`, LIMITS[def.limit])
   assertAccess(s, def.access, rc)

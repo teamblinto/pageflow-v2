@@ -1,3 +1,4 @@
+import { MAX } from '@pageflow/shared'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type SubmitEvent } from 'react'
@@ -111,7 +112,7 @@ export default function AcceptInvitePage({ token, problem }: { token: string; pr
               {...control}
               name="name"
               autoComplete="name"
-              maxLength={80}
+              maxLength={MAX.personName}
               value={name}
               onChange={(e) => {
                 setName(e.target.value)

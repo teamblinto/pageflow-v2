@@ -20,4 +20,8 @@ if (command === 'auth status --json') {
     process.exit(code === 'good-code#state' ? 0 : 1)
   })
 } else if (command === 'auth logout') rmSync(file, { force: true })
-else process.exitCode = 2
+else {
+  // It can't answer a turn. What it says about that is longer than what is kept, and begins inside a token.
+  process.stderr.write(`sk-ant-oat01-${'a'.repeat(3990)} token sk-ant-oat01-abcdefghijkl`)
+  process.exitCode = 2
+}

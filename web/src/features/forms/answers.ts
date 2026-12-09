@@ -1,9 +1,15 @@
-import type { Answers, AnswerValue, FileAnswer, FormField, FormSchema } from '@pageflow/shared'
+import { MAX, type Answers, type AnswerValue, type FileAnswer, type FormField, type FormSchema } from '@pageflow/shared'
+import { tooLong } from '../auth/validate'
 
 /** Rules for answering a form. The server checks the same things again. */
 
 export const isEmpty = (value: AnswerValue | undefined) =>
   value === undefined || value === null || (typeof value === 'string' ? !value.trim() : value.length === 0)
+
+/** The longest answer by type of question, as on the server. */
+const MAX_LENGTH: Partial<Record<FormField['type'], number>> = { short_text: 1000, long_text: MAX.answer, email: MAX.email, url: MAX.linkAddress, phone: 60, number: 60 }
+export const lengthProblem = (field: FormField, text: string) =>
+  tooLong(field.type === 'url' ? withProtocol(text.trim()) : text.trim(), MAX_LENGTH[field.type] ?? Infinity)
 
 export function answerProblem(field: FormField, value: AnswerValue | undefined): string | null {
   if (field.type === 'section') return null
@@ -19,7 +25,7 @@ export function answerProblem(field: FormField, value: AnswerValue | undefined):
   if (field.type === 'url' && !/^https?:\/\/[^\s/]+\.\S+$/i.test(withProtocol(text))) return 'Enter a full link, like https://example.com.'
   if (field.type === 'phone' && text.replace(/\D/g, '').length < 5) return 'Enter a full phone number.'
   if (field.type === 'number' && !/^(?=.*\d)[-+]?(\d[\d\s,]*)?(\.\d+)?$/.test(text)) return 'Enter a number.'
-  return null
+  return lengthProblem(field, text)
 }
 
 export function answerProblems(schema: FormSchema, answers: Answers): Record<string, string> {

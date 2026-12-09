@@ -1,4 +1,5 @@
 import { ApiError, type Id } from '@pageflow/shared'
+import { BUILDING } from '../projects/rows'
 import type { Preview, Services } from '../services'
 import { errorText, MINUTE } from '../util'
 import { checkInBrowser, renderInput } from './checks'
@@ -60,7 +61,7 @@ export function createPreview(s: Services): Preview {
     if (resuming) return
     resuming = true
     try {
-      const rows = s.db.all<{ id: Id }>("SELECT id FROM projects WHERE deleted_at IS NULL AND content IS NOT NULL AND checked_rev < rev AND status <> 'building' ORDER BY updated_at DESC LIMIT 100")
+      const rows = s.db.all<{ id: Id }>(`SELECT p.id FROM projects p WHERE p.deleted_at IS NULL AND p.content IS NOT NULL AND p.checked_rev < p.rev AND NOT ${BUILDING} ORDER BY p.updated_at DESC LIMIT 100`)
       for (const { id } of rows) if (s.lifecycle.stopping || !(await checkQuietly(id))) break
     } finally {
       resuming = false

@@ -1,5 +1,6 @@
 import { ApiError, WS_PATH, type ApiClient, type ChangeEvent, type FileAnswer, type Topic, type User } from '@pageflow/shared'
 import type { RpcMethod } from '@pageflow/shared/rpc'
+import { reconnected } from '@/lib/reconnect'
 import { CHANGES, TOPICS } from './changes'
 import { callServer, upload, type Call } from './rpc'
 import { LiveSocket } from './socket'
@@ -35,7 +36,10 @@ export function createHttpClient(): ApiClient {
       heard.set(event.topic, performance.now())
       emit(event)
     },
-    resync: () => TOPICS.forEach((topic) => emit({ topic, id: null })),
+    resync() {
+      TOPICS.forEach((topic) => emit({ topic, id: null }))
+      reconnected()
+    },
     ended: () => doubt(),
     // A refused connection looks like a broken one. Only `auth.me` knows whether the session is over.
     refused: () =>

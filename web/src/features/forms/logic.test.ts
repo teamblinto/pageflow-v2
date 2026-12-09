@@ -2,7 +2,7 @@ import { ApiError, type FormDetail, type FormField, type FormSchema } from '@pag
 import { describe, expect, it, vi } from 'vitest'
 import { answerProblem, answerProblems, autocompleteFor, cleanAnswers, fileProblem, fitAnswers } from './answers'
 import { DraftStore } from './draftStore'
-import { convertField, findProblems, moveField, splitOptions, tidySchema } from './schema'
+import { convertField, findProblems, limitProblem, moveField, splitOptions, tidySchema } from './schema'
 
 const field = (id: string, patch: Partial<FormField> = {}): FormField => ({ id, type: 'short_text', label: id, help: '', required: false, ...patch })
 const schema = (...fields: FormField[]): FormSchema => ({ title: 'Brief', description: '', submitLabel: 'Send', thanksMessage: 'Thanks.', fields })
@@ -32,6 +32,14 @@ describe('editing', () => {
     expect(findProblems(schema(field('s', { type: 'section' }))).map((p) => p.message)).toEqual(['Add at least one question.'])
     const broken = schema(field('a', { label: ' ' }), field('b', { type: 'choice', options: ['One', ' '] }), field('c', { type: 'dropdown', options: ['One', 'one '] }))
     expect(findProblems(broken).map((p) => p.fieldId)).toEqual(['a', 'b', 'c'])
+  })
+  it('names the text that is too long to save', () => {
+    expect(limitProblem(schema(field('a')))).toBeNull()
+    expect(limitProblem({ ...schema(), description: 'x'.repeat(5001) })).toBe('The introduction is too long. Use at most 5,000 characters. This has 5,001.')
+    expect(limitProblem(schema(field('a'), field('Budget', { help: 'x'.repeat(2001) })))).toContain('The help text of “Budget” is too long.')
+    expect(limitProblem(schema(field('Size', { type: 'choice', options: ['S', 'x'.repeat(301)] })))).toContain('“Size”: Option 2 is too long.')
+    expect(limitProblem(schema(field('Size', { type: 'choice', options: Array<string>(101).fill('S') })))).toContain('Use at most 100 options.')
+    expect(limitProblem(schema(...Array.from({ length: 101 }, (_, i) => field(`q${i}`))))).toContain('up to 100 questions')
   })
   it('tidies only when needed', () => {
     const clean = schema(field('a'))

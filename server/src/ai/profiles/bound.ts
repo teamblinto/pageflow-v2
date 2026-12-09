@@ -1,4 +1,5 @@
 import { ToolError, type AnyTool } from '../contract'
+import { visibleLine } from './details'
 
 /**
  * Ties an approval to what the member saw. The runtime already repeats the exact arguments;
@@ -7,7 +8,12 @@ import { ToolError, type AnyTool } from '../contract'
  */
 export function bound(tool: AnyTool): AnyTool {
   if (tool.effect === 'read') return tool
-  const { confirm, run } = tool
+  const { run } = tool
+  const confirm: typeof tool.confirm = (args, scope) => {
+    const card = tool.confirm(args, scope)
+    // Names in it can come from clients.
+    return { ...card, title: visibleLine(card.title) }
+  }
   const shown = new Map<string, string>()
   return {
     ...tool,

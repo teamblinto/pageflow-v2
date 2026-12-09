@@ -1,3 +1,4 @@
+import { MAX } from '@pageflow/shared'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type SubmitEvent } from 'react'
@@ -66,13 +67,13 @@ export default function OwnerSetupPage({ token }: { token: string }) {
         {() => (
           <form ref={form} noValidate onSubmit={submit} className={css.form}>
             <Field label="Workspace name" error={errors.workspaceName} required className={formCss.field}>
-              {(control) => <Input {...control} name="workspace" autoComplete="organization" maxLength={80} value={values.workspaceName} onChange={(e) => set('workspaceName', e.target.value)} />}
+              {(control) => <Input {...control} name="workspace" autoComplete="organization" maxLength={MAX.workspaceName} value={values.workspaceName} onChange={(e) => set('workspaceName', e.target.value)} />}
             </Field>
             <Field label="Your name" error={errors.name} required className={formCss.field}>
-              {(control) => <Input {...control} name="name" autoComplete="name" maxLength={80} value={values.name} onChange={(e) => set('name', e.target.value)} />}
+              {(control) => <Input {...control} name="name" autoComplete="name" maxLength={MAX.personName} value={values.name} onChange={(e) => set('name', e.target.value)} />}
             </Field>
             <Field label="Email" error={errors.email} required className={formCss.field}>
-              {(control) => <Input {...control} name="email" type="email" autoComplete="username" maxLength={254} value={values.email} onChange={(e) => set('email', e.target.value)} />}
+              {(control) => <Input {...control} name="email" type="email" autoComplete="username" maxLength={MAX.email} value={values.email} onChange={(e) => set('email', e.target.value)} />}
             </Field>
             <PasswordField label="Password" name="password" kind="new" value={values.password} error={errors.password} onChange={(value) => set('password', value)} />
             <Button type="submit" variant="primary" loading={create.isPending || create.isSuccess}>

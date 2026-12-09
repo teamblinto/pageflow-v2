@@ -1,7 +1,7 @@
-import { readTemplate, type Id, type PageContent, type SlotManifest, type TemplateFiles, type TemplateVersion } from '@pageflow/shared'
+import { readTemplate, type Id, type PageContent, type SlotManifest, type TemplateFiles, type TemplateVersion, type TemplateVersionSummary } from '@pageflow/shared'
 import type { Db } from '../db'
 import { newId, nowIso } from '../util'
-import { skeletonHash } from './fit'
+import { nestingChecked, skeletonHash } from './fit'
 
 interface VersionRow {
   id: Id
@@ -26,17 +26,20 @@ function freeze<T>(value: T): T {
   }
   return value
 }
-const parse = (row: VersionRow): TemplateVersion => ({
+const toSummary = (row: Omit<VersionRow, 'files' | 'manifest' | 'sample'>): TemplateVersionSummary => ({
   id: row.id,
   templateId: row.template_id,
   number: row.number,
   notes: row.notes,
-  files: JSON.parse(row.files) as TemplateFiles,
-  manifest: JSON.parse(row.manifest) as SlotManifest,
-  sample: JSON.parse(row.sample) as PageContent,
   createdAt: row.created_at,
   createdBy: row.created_by,
   projectId: row.project_id,
+})
+const parse = (row: VersionRow): TemplateVersion => ({
+  ...toSummary(row),
+  files: JSON.parse(row.files) as TemplateFiles,
+  manifest: JSON.parse(row.manifest) as SlotManifest,
+  sample: JSON.parse(row.sample) as PageContent,
 })
 
 /**
@@ -45,6 +48,8 @@ const parse = (row: VersionRow): TemplateVersion => ({
  */
 export class Versions {
   readonly #parsed = new Map<Id, { version: TemplateVersion; size: number }>()
+  /** A row's last columns come after its files, so even these few words are worth keeping. */
+  readonly #summaries = new Map<Id, TemplateVersionSummary>()
   #size = 0
   constructor(private readonly db: Db) {}
 
@@ -71,15 +76,23 @@ export class Versions {
         found.set(row.id, this.#keep(row))
     return ids.flatMap((id) => found.get(id) ?? [])
   }
+  /** For lists: in the order of `ids`, and without their files. */
+  summaries(ids: Id[]): TemplateVersionSummary[] {
+    const missing = ids.filter((id) => !this.#summaries.has(id))
+    if (missing.length > 0)
+      for (const row of this.db.all<VersionRow>('SELECT id, template_id, number, notes, project_id, created_by, created_at FROM template_versions WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(missing)))
+        this.#summaries.set(row.id, Object.freeze(toSummary(row)))
+    return ids.flatMap((id) => this.#summaries.get(id) ?? [])
+  }
   /** Versions anyone can use, newest first. */
-  ofTemplate(templateId: Id): TemplateVersion[] {
+  ofTemplate(templateId: Id): TemplateVersionSummary[] {
     const rows = this.db.all<{ id: Id }>('SELECT id FROM template_versions WHERE template_id = ? AND project_id IS NULL ORDER BY number DESC', templateId)
-    return this.load(rows.map((r) => r.id))
+    return this.summaries(rows.map((r) => r.id))
   }
   /** The files must have passed validation. */
   add(v: { templateId: Id; number: number; notes: string; files: TemplateFiles; projectId: Id | null; userId: Id }): TemplateVersion {
     const id = newId('tv')
-    const { manifest, sample } = readTemplate(v.files['index.html'])
+    const { manifest, sample } = nestingChecked(() => readTemplate(v.files['index.html']))
     this.db.insert('template_versions', {
       id,
       template_id: v.templateId,
@@ -88,7 +101,7 @@ export class Versions {
       files: JSON.stringify(v.files),
       manifest: JSON.stringify(manifest),
       sample: JSON.stringify(sample),
-      skeleton_hash: skeletonHash(v.files['index.html']),
+      skeleton_hash: nestingChecked(() => skeletonHash(v.files['index.html'])),
       project_id: v.projectId,
       created_by: v.userId,
       created_at: nowIso(),

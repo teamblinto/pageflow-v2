@@ -1,4 +1,4 @@
-import type { TemplateDetail, TemplateFiles, TemplateIssue } from '@pageflow/shared'
+import { MAX, type TemplateDetail, type TemplateFiles, type TemplateIssue } from '@pageflow/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { Ellipsis, Undo2 } from 'lucide-react'
@@ -10,6 +10,7 @@ import { Dialog, useConfirm } from '@/ui/Dialog'
 import { Notice } from '@/ui/Feedback'
 import { Field, Textarea } from '@/ui/Field'
 import { Menu } from '@/ui/Popover'
+import { tooLong } from '../auth/validate'
 import { BlockedDialog } from './BlockedDialog'
 import { sameFiles } from './files'
 import css from './templates.module.css'
@@ -170,6 +171,7 @@ interface PublishProps {
 function PublishDialog({ number, onClose, publish, onPublished }: PublishProps) {
   const formId = useId()
   const [notes, setNotes] = useState(number === 1 ? 'First version.' : '')
+  const problem = tooLong(notes, MAX.versionNotes)
   const action = useAction(publish, { success: `Version ${number} published`, onSuccess: onPublished, onError: () => true })
   return (
     <Dialog
@@ -192,14 +194,14 @@ function PublishDialog({ number, onClose, publish, onPublished }: PublishProps) 
         className={css.form}
         onSubmit={(e) => {
           e.preventDefault()
-          if (!action.isPending) action.mutate(notes)
+          if (!action.isPending && !problem) action.mutate(notes)
         }}
       >
-        <Field label="What changed?" optional>
+        <Field label="What changed?" error={problem} optional>
           {(props) => (
             // The dialog opened to ask for this.
             // eslint-disable-next-line jsx-a11y/no-autofocus
-            <Textarea {...props} autoFocus rows={3} maxLength={300} placeholder="Added an optional questions section." value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Textarea {...props} autoFocus rows={3} placeholder="Added an optional questions section." value={notes} onChange={(e) => setNotes(e.target.value)} />
           )}
         </Field>
         {action.isError && <Notice tone="danger">The version wasn’t published. {action.error.message === 'Draft not saved' ? 'Your last changes couldn’t be saved. Check your connection and try again.' : action.error.message}</Notice>}

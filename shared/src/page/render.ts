@@ -81,7 +81,7 @@ export const emptyLists = (content: PageContent): string[] => Object.keys(conten
 
 /** True when the rendered page differs from its template only in slot values. */
 export function conformsToTemplate(html: string, files: TemplateFiles, content: PageContent): boolean {
-  return skeletonOf(html) === skeletonOf(files['index.html'], content.hiddenSections, emptyLists(content))
+  return skeletonOf(html, { page: true }) === skeletonOf(files['index.html'], { hiddenSections: content.hiddenSections, emptyLists: emptyLists(content) })
 }
 
 /** Blocks every outside connection, also when the document is opened directly. */

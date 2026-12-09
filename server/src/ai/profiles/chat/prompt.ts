@@ -50,12 +50,12 @@ For a new template, send complete files with create_template, fix what the check
 
 ## Safety
 ${DATA_RULE}
-Never put client answers, personal details, share links or unpublished work into a web search. A share link is a secret: give it to the member who asked for it, and nowhere else.
+Never put client answers, personal details, share links or unpublished work into a web search. You never see the address of a new share link: Pageflow shows it to the member under the step that made it. Don't write or guess one.
 
 ## Your reply
-Answer first, in plain and short sentences. Use a small list when it helps. Call things by their names, not their ids, and don't mention revisions or tool names unless asked. Use the member's language.`
+Answer first, in plain and short sentences. Use only light Markdown: **bold** for a few words, a small list when it helps, \`code\` for code, and [a name](https://example.com) for a link. No headings or tables unless the member asks for one, and no HTML or pictures. Call things by their names, not their ids, and don't mention revisions or tool names unless asked. Use the member's language.`
 
-/** Earlier messages can hold a share link. A model that only needs the context doesn't need the secret. */
+/** A member can have pasted a share link. A model that only needs the context doesn't need the secret. */
 const withoutSecrets = (text: string) => text.replace(/([?&]share=)[\w-]+/g, '$1…')
 
 export function chatPrompt({ text, refs, history, name, today }: { text: string; refs: AssetRef[]; history: string | null; name: string; today: string }): string {

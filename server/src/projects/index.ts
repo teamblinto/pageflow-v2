@@ -1,13 +1,15 @@
 import { ApiError, type Id, type PageCheck, type PageContent, type ProjectDetail, type ProjectRevision, type TemplateVersion } from '@pageflow/shared'
+import { keepRunCounts } from '../ai/store'
 import { assertOwner, type Actor } from '../http/context'
 import { invalid } from '../http/errors'
-import { alreadyGone, bestMatches, copyName, trashItem, type TrashRow } from '../library/common'
+import { alreadyGone, bestMatches, copyName, cutAtWord, trashItem, type TrashRow } from '../library/common'
+import { workspaceSettings } from '../members/settings'
 import type { Projects, Services, WriteContent } from '../services'
 import { adaptTo } from '../templates/fit'
 import { copyVersion, purgeUnusedTemplates } from '../templates/versions'
 import { newId, nowIso } from '../util'
 import { briefOf, checksOf, contentOf, findProject, listSummaries, liveProject, summaryOf, type ProjectRow } from './rows'
-import { assertUsable, saveDraft, UNTITLED } from './setup'
+import { assertUsable, nameFromPrompt, saveDraft } from './setup'
 import { BROWSER, settled, writeRevision } from './writer'
 
 interface RevisionRow {
@@ -45,10 +47,17 @@ export function createProjects(s: Services): Projects {
       createdAt: row.created_at,
     }
   }
+  /** Responses and templates say which projects use them. Null is a project that isn't there. */
+  function announceUse(before: ProjectRow | null, after: ProjectRow | null): void {
+    if ((before?.submission_id ?? null) !== (after?.submission_id ?? null)) bus.change('submissions')
+    if ((before?.template_version_id ?? null) !== (after?.template_version_id ?? null)) bus.change('templates')
+  }
   /** Runs a change to a project that exists and announces it. */
   const change = (id: Id, fn: (row: ProjectRow) => void): ProjectDetail =>
     db.tx(() => {
-      fn(liveProject(db, id))
+      const before = liveProject(db, id)
+      fn(before)
+      announceUse(before, liveProject(db, id))
       bus.change('projects', id)
       return detail(id)
     })
@@ -79,17 +88,25 @@ export function createProjects(s: Services): Projects {
       writeRevision(s, actor.userId, row, { content, version: versionOf(row.template_version_id), summary, kind, runId })
     })
 
+  /** Says what the history calls the version. One that was itself restored keeps its name. */
+  function restoredName(projectId: Id, { rev, kind, summary }: RevisionRow): string {
+    if (kind === 'restore') return summary
+    const next = db.one<{ kind: string }>('SELECT kind FROM project_revisions WHERE project_id = ? AND rev = ?', projectId, rev + 1)
+    const isBuild = kind === 'build' && next?.kind !== 'build'
+    return `Restored “${isBuild ? 'First build' : summary.length > 60 ? `${cutAtWord(summary, 59)}…` : summary}”`
+  }
+
   return {
     list: () => listSummaries(db),
     get: (_actor, id) => detail(id),
-    async create(actor, { prompt }) {
-      const text = prompt.trim() || (await s.workspace.get(actor)).defaultPrompt
-      return db.tx(() => {
+    create: (actor, { prompt }) =>
+      db.tx(() => {
+        const text = prompt.trim() || workspaceSettings(db).defaultPrompt
         const id = newId('prj')
         const at = nowIso()
         db.insert('projects', {
           id,
-          name: UNTITLED,
+          name: nameFromPrompt(db, text),
           status: 'draft',
           step: 'brief',
           brief: JSON.stringify({ prompt: text, formId: null, submissionId: null, answers: [] }),
@@ -103,8 +120,7 @@ export function createProjects(s: Services): Projects {
         })
         bus.change('projects', id)
         return detail(id)
-      })
-    },
+      }),
     updateDraft: (actor, { projectId, rev, patch }) => change(projectId, (row) => saveDraft(db, actor.userId, row, rev, patch)),
     confirmBuild: (actor, id) =>
       db.tx(() => {
@@ -156,18 +172,20 @@ export function createProjects(s: Services): Projects {
         const content = contentOf(source)
         if (content) writeRevision(s, actor.userId, liveProject(db, id), { content, version: versionOf(versionId), summary: `Copied from ${source.name}`, kind: 'copy', runId: null, extra })
         else if (!isDraft) saveChecks(liveProject(db, id), extra, false)
+        announceUse(null, liveProject(db, id))
         bus.change('projects', id)
         return detail(id)
       }),
     remove: (actor, id) =>
       db.tx(() => {
-        liveProject(db, id)
+        const row = liveProject(db, id)
         // Not only hidden: a restored project comes back unpublished.
         if (db.one('SELECT 1 FROM page_links WHERE project_id = ? AND live_publication_id IS NOT NULL', id) && s.publishing.unpublish(actor, id) instanceof Promise)
           throw new Error('Unpublishing has to finish inside this transaction.')
         db.run('UPDATE projects SET deleted_at = ?, deleted_by = ? WHERE id = ?', nowIso(), actor.userId, id)
         s.threads.stopRuns({ projectId: id })
         audit.record(actor.userId, 'project.deleted', { kind: 'project', id })
+        announceUse(row, null)
         bus.change('projects', id)
         bus.change('publishing', id)
         bus.change('trash')
@@ -202,7 +220,7 @@ export function createProjects(s: Services): Projects {
         writeRevision(s, actor.userId, row, {
           content: JSON.parse(revision.content) as PageContent,
           version: versionOf(revision.template_version_id),
-          summary: `Restored “${revision.summary}”`,
+          summary: restoredName(id, revision),
           kind: 'restore',
           runId: null,
         })
@@ -256,19 +274,23 @@ export function createProjects(s: Services): Projects {
         // Its runs were stopped when it was deleted.
         if (row.status === 'building') saveChecks(row, checksOf(row), false)
         audit.record(actor.userId, 'project.restored', { kind: 'project', id })
+        announceUse(null, row)
         bus.change('projects', id)
         bus.change('trash')
       }),
     purge: (actor, id) =>
       db.tx(() => {
         if (actor) assertOwner(actor)
+        const row = findProject(db, id)
         // The project and its own template versions point at each other, so one link goes first. The rest cascades.
         if (db.run('UPDATE projects SET template_version_id = NULL WHERE id = ? AND deleted_at IS NOT NULL', id) === 0) throw alreadyGone()
+        keepRunCounts(db, id)
         db.run('DELETE FROM project_revisions WHERE project_id = ?', id)
         db.run('DELETE FROM template_versions WHERE project_id = ?', id)
         db.run('DELETE FROM projects WHERE id = ?', id)
         purgeUnusedTemplates(db)
         audit.record(actor?.userId ?? null, 'project.purged', { kind: 'project', id })
+        announceUse(row ?? null, null)
         bus.change('projects', id)
         bus.change('trash')
       }),

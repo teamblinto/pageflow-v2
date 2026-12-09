@@ -35,7 +35,7 @@ function serve() {
     const end = (status, error = null) => notify('turn/completed', { threadId, turn: { id: turnId, status, error } })
     notify('thread/tokenUsage/updated', { threadId, tokenUsage: { last: { inputTokens: 10, outputTokens: 5 } } })
     if (text === 'hang') return
-    if (text === 'crash') process.exit(3)
+    if (text === 'crash') return process.stderr.write('refresh_token: "rt_abcdefghijklmnopqrst" at https://auth.test/x', () => process.exit(3))
     if (text === 'shell') return notify('item/started', { threadId, item: { type: 'commandExecution', id: 'x' } })
     if (text === 'limit') {
       notify('account/rateLimits/updated', { rateLimits: { primary: { usedPercent: 100, resetsAt: 4102444800 }, secondary: { usedPercent: 20, resetsAt: 4202444800 }, rateLimitReachedType: 'rate_limit_reached' } })

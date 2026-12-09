@@ -29,6 +29,7 @@ import type {
   SearchResult,
   ShareLink,
   Submission,
+  SubmissionSummary,
   TemplateDetail,
   TemplateFiles,
   TemplateIssue,
@@ -105,7 +106,7 @@ export interface ApiClient {
     setOpen: (formId: Id, open: boolean) => Promise<FormDetail>
     duplicate: (formId: Id) => Promise<FormDetail>
     remove: (formId: Id) => Promise<void>
-    submissions: (formId: Id) => Promise<Submission[]>
+    submissions: (formId: Id) => Promise<SubmissionSummary[]>
     submission: (submissionId: Id) => Promise<Submission>
     /** Permanent. Owner only. */
     purgeSubmission: (submissionId: Id) => Promise<void>
@@ -114,8 +115,11 @@ export interface ApiClient {
     /** Rejects `not_found`, or `expired` when the form is closed. */
     get: (publicId: string) => Promise<PublicForm>
     upload: (publicId: string, file: File) => Promise<FileAnswer>
-    /** `trap` comes from a hidden field that only bots fill in. */
-    submit: (input: { publicId: string; versionId: Id; answers: Answers; trap: string }) => Promise<void>
+    /**
+     * `trap` comes from a hidden field that only bots fill in. `key` is made up by the page: sending
+     * the same one again, after an answer got lost, doesn't add a second response.
+     */
+    submit: (input: { publicId: string; versionId: Id; key: string; answers: Answers; trap: string }) => Promise<void>
   }
   templates: {
     list: () => Promise<TemplateSummary[]>
@@ -131,8 +135,8 @@ export interface ApiClient {
     publishVersion: (templateId: Id, notes: string) => Promise<TemplateDetail>
     duplicate: (templateId: Id) => Promise<TemplateDetail>
     remove: (templateId: Id) => Promise<void>
-    /** Creates a version only this project can use, and pins the project to it. */
-    createProjectVersion: (projectId: Id, files: TemplateFiles) => Promise<TemplateVersion>
+    /** Creates a version only this project can use, and pins the project to it. `baseVersionId` is the one that was edited. */
+    createProjectVersion: (input: { projectId: Id; baseVersionId: Id; files: TemplateFiles }) => Promise<TemplateVersion>
   }
   projects: {
     list: () => Promise<ProjectSummary[]>

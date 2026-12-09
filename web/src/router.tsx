@@ -1,18 +1,16 @@
 import type { SetupStep } from '@pageflow/shared'
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type ErrorComponentProps } from '@tanstack/react-router'
-import { lazy } from 'react'
+import { createRootRoute, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router'
 import { useLiveUpdates } from './api/queries'
 import { AppShell, RequireUser } from './app/AppShell'
 import { CommandMenuProvider } from './app/CommandMenu'
 import { NotFound } from './app/NotFound'
+import { Broken, screen } from './app/screen'
 import { safeNext } from './features/auth/next'
-import { Button } from './ui/Button'
-import { EmptyState, Spinner } from './ui/Feedback'
+import { Spinner } from './ui/Feedback'
 
 /**
  * Routes turn URL parts into props. Screens in `features/` never read route ids,
- * so they can move without edits. Screens with props use `lazy`; `lazyRouteComponent`
- * only suspends correctly when the router renders it directly.
+ * so they can move without edits.
  */
 const STEPS: SetupStep[] = ['brief', 'template', 'review']
 const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -30,18 +28,11 @@ const Pending = () => (
     <Spinner label="Loading" />
   </div>
 )
-const Broken = ({ error }: ErrorComponentProps) => (
-  <div role="alert" style={{ display: 'grid', placeItems: 'center', minHeight: '60dvh' }}>
-    <EmptyState title="This screen stopped working" action={<Button onClick={() => location.reload()}>Reload</Button>}>
-      {import.meta.env.DEV && error instanceof Error ? error.message : 'Your work is saved. Reload to continue.'}
-    </EmptyState>
-  </div>
-)
 
 const root = createRootRoute({ component: Root, notFoundComponent: () => <NotFound /> })
 
 // ── Without sign-in ───────────────────────────────────────────────────────
-const SignIn = lazy(() => import('./features/auth/SignInPage'))
+const SignIn = screen(() => import('./features/auth/SignInPage'))
 const signIn = createRoute({
   getParentRoute: () => root,
   path: '/sign-in',
@@ -52,10 +43,10 @@ const signIn = createRoute({
   },
   component: () => { const { next, error } = signIn.useSearch(); return <SignIn next={next ?? '/'} problem={error ?? null} /> },
 })
-const forgotPassword = createRoute({ getParentRoute: () => root, path: '/forgot-password', component: lazyRouteComponent(() => import('./features/auth/ForgotPasswordPage')) })
-const ResetPassword = lazy(() => import('./features/auth/ResetPasswordPage'))
+const forgotPassword = createRoute({ getParentRoute: () => root, path: '/forgot-password', component: screen(() => import('./features/auth/ForgotPasswordPage')) })
+const ResetPassword = screen(() => import('./features/auth/ResetPasswordPage'))
 const resetPassword = createRoute({ getParentRoute: () => root, path: '/reset-password/$token', component: () => <ResetPassword token={resetPassword.useParams().token} /> })
-const AcceptInvite = lazy(() => import('./features/auth/AcceptInvitePage'))
+const AcceptInvite = screen(() => import('./features/auth/AcceptInvitePage'))
 const invite = createRoute({
   getParentRoute: () => root,
   path: '/invite/$token',
@@ -65,16 +56,16 @@ const invite = createRoute({
   },
   component: () => <AcceptInvite token={invite.useParams().token} problem={invite.useSearch().error ?? null} />,
 })
-const OwnerSetup = lazy(() => import('./features/auth/OwnerSetupPage'))
+const OwnerSetup = screen(() => import('./features/auth/OwnerSetupPage'))
 const ownerSetup = createRoute({ getParentRoute: () => root, path: '/setup/$token', component: () => <OwnerSetup token={ownerSetup.useParams().token} /> })
-const PublicForm = lazy(() => import('./features/forms/PublicFormPage'))
+const PublicForm = screen(() => import('./features/forms/PublicFormPage'))
 const publicForm = createRoute({ getParentRoute: () => root, path: '/f/$publicId', component: () => <PublicForm publicId={publicForm.useParams().publicId} /> })
 
 // ── Signed in ─────────────────────────────────────────────────────────────
 const member = createRoute({ getParentRoute: () => root, id: 'member', component: () => <RequireUser><Outlet /></RequireUser> })
 
 // Full screen, without the sidebar.
-const Setup = lazy(() => import('./features/setup/SetupPage'))
+const Setup = screen(() => import('./features/setup/SetupPage'))
 const setup = createRoute({ getParentRoute: () => member, 
   path: '/projects/$projectId/setup',
   /** The step is part of the address, so Back returns to the previous one. */
@@ -84,9 +75,9 @@ const setup = createRoute({ getParentRoute: () => member,
   },
   component: () => { const { projectId } = setup.useParams(); return <Setup key={projectId} projectId={projectId} step={setup.useSearch().step ?? null} /> },
 })
-const Builder = lazy(() => import('./features/builder/BuilderPage'))
+const Builder = screen(() => import('./features/builder/BuilderPage'))
 const builder = createRoute({ getParentRoute: () => member, path: '/projects/$projectId', component: () => { const { projectId } = builder.useParams(); return <Builder key={projectId} projectId={projectId} /> } })
-const TemplateEditor = lazy(() => import('./features/templates/TemplateEditorPage'))
+const TemplateEditor = screen(() => import('./features/templates/TemplateEditorPage'))
 const templateEditor = createRoute({
   getParentRoute: () => member,
   path: '/templates/$templateId/edit',
@@ -100,26 +91,26 @@ const templateEditor = createRoute({
 
 // Inside the shell.
 const shell = createRoute({ getParentRoute: () => member, id: 'shell', component: AppShell, notFoundComponent: () => <NotFound as="div" /> })
-const home = createRoute({ getParentRoute: () => shell, path: '/', component: lazyRouteComponent(() => import('./features/dashboard/DashboardPage')) })
-const forms = createRoute({ getParentRoute: () => shell, path: '/forms', component: lazyRouteComponent(() => import('./features/forms/FormsPage')) })
-const FormEditor = lazy(() => import('./features/forms/FormEditorPage'))
+const home = createRoute({ getParentRoute: () => shell, path: '/', component: screen(() => import('./features/dashboard/DashboardPage')) })
+const forms = createRoute({ getParentRoute: () => shell, path: '/forms', component: screen(() => import('./features/forms/FormsPage')) })
+const FormEditor = screen(() => import('./features/forms/FormEditorPage'))
 const formEditor = createRoute({ getParentRoute: () => shell, path: '/forms/$formId', component: () => { const { formId } = formEditor.useParams(); return <FormEditor key={formId} formId={formId} /> } })
-const Responses = lazy(() => import('./features/forms/ResponsesPage'))
+const Responses = screen(() => import('./features/forms/ResponsesPage'))
 const responses = createRoute({ getParentRoute: () => shell, path: '/forms/$formId/responses', component: () => { const { formId } = responses.useParams(); return <Responses key={formId} formId={formId} /> } })
-const Response = lazy(() => import('./features/forms/ResponsePage'))
+const Response = screen(() => import('./features/forms/ResponsePage'))
 const response = createRoute({ getParentRoute: () => shell, path: '/responses/$submissionId', component: () => { const { submissionId } = response.useParams(); return <Response key={submissionId} submissionId={submissionId} /> } })
-const templates = createRoute({ getParentRoute: () => shell, path: '/templates', component: lazyRouteComponent(() => import('./features/templates/TemplatesPage')) })
-const Template = lazy(() => import('./features/templates/TemplatePage'))
+const templates = createRoute({ getParentRoute: () => shell, path: '/templates', component: screen(() => import('./features/templates/TemplatesPage')) })
+const Template = screen(() => import('./features/templates/TemplatePage'))
 const template = createRoute({ getParentRoute: () => shell, path: '/templates/$templateId', component: () => { const { templateId } = template.useParams(); return <Template key={templateId} templateId={templateId} /> } })
-const Chat = lazy(() => import('./features/chat/ChatPage'))
+const Chat = screen(() => import('./features/chat/ChatPage'))
 const chat = createRoute({ getParentRoute: () => shell, path: '/chat', component: () => <Chat key="new" threadId={null} /> })
 const chatThread = createRoute({ getParentRoute: () => shell, path: '/chat/$threadId', component: () => { const { threadId } = chatThread.useParams(); return <Chat key={threadId} threadId={threadId} /> } })
-const settings = createRoute({ getParentRoute: () => shell, path: '/settings', component: lazyRouteComponent(() => import('./features/settings/SettingsLayout')) })
+const settings = createRoute({ getParentRoute: () => shell, path: '/settings', component: screen(() => import('./features/settings/SettingsLayout')) })
 const settingsIndex = createRoute({ getParentRoute: () => settings, path: '/', beforeLoad: () => { throw redirect({ to: '/settings/profile', replace: true }) } })
-const profile = createRoute({ getParentRoute: () => settings, path: '/profile', component: lazyRouteComponent(() => import('./features/settings/ProfilePage')) })
-const members = createRoute({ getParentRoute: () => settings, path: '/members', component: lazyRouteComponent(() => import('./features/settings/MembersPage')) })
-const ai = createRoute({ getParentRoute: () => settings, path: '/ai', component: lazyRouteComponent(() => import('./features/settings/AiPage')) })
-const workspace = createRoute({ getParentRoute: () => settings, path: '/workspace', component: lazyRouteComponent(() => import('./features/settings/WorkspacePage')) })
+const profile = createRoute({ getParentRoute: () => settings, path: '/profile', component: screen(() => import('./features/settings/ProfilePage')) })
+const members = createRoute({ getParentRoute: () => settings, path: '/members', component: screen(() => import('./features/settings/MembersPage')) })
+const ai = createRoute({ getParentRoute: () => settings, path: '/ai', component: screen(() => import('./features/settings/AiPage')) })
+const workspace = createRoute({ getParentRoute: () => settings, path: '/workspace', component: screen(() => import('./features/settings/WorkspacePage')) })
 
 export const router = createRouter({
   routeTree: root.addChildren([

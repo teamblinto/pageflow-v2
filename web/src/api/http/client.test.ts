@@ -1,5 +1,6 @@
 import type { ApiClient, ChangeEvent, Message, Run, ServerMessage, ThreadDetail, User } from '@pageflow/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onReconnect } from '@/lib/reconnect'
 import { createHttpClient } from './client'
 
 const maya: User = { id: 'u_1', name: 'Maya', email: 'maya@example.com', role: 'owner', joinedAt: '', lastActiveAt: null, hasPassword: true }
@@ -123,12 +124,26 @@ describe('calls', () => {
   })
 })
 
+describe('large uploads', () => {
+  const file = (size: number) => Object.defineProperty(new File(['x'], 'a.png', { type: 'image/png' }), 'size', { value: size })
+  const cutOff = () => Promise.reject(new TypeError('Failed to fetch'))
+  it('names the limit when the server hangs up in the middle of a file over it', async () => {
+    answers['/api/upload/media'] = cutOff
+    await expect(api.media.upload(file(6 * 1024 * 1024))).rejects.toMatchObject({ code: 'invalid', message: 'Files can be up to 5 MB.' })
+    await expect(api.media.upload(file(1000))).rejects.toMatchObject({ code: 'network' })
+  })
+  it('says that the file is the problem when a proxy refuses it', async () => {
+    answers['/api/upload/media'] = () => new Refusal(413, '<h1>Request Entity Too Large</h1>')
+    await expect(api.media.upload(file(1000))).rejects.toMatchObject({ code: 'invalid', message: 'This file is too large. Use a smaller one.' })
+  })
+})
+
 describe('changes', () => {
   it('announces own changes when the socket is down', async () => {
     await api.auth.me()
     await api.projects.remove('p1')
     await vi.advanceTimersByTimeAsync(100)
-    expect(topics()).toEqual(['projects', 'publishing', 'trash'])
+    expect(topics()).toEqual(['projects', 'submissions', 'templates', 'publishing', 'trash'])
   })
   it('doesn’t repeat what the server already announced', async () => {
     const socket = await connected()
@@ -270,20 +285,53 @@ describe('live threads', () => {
     socket.say({ t: 'live', threadId: 't1', message: message('a', 'late'), run })
     expect(second).toHaveLength(1)
   })
-  it('asks again for a thread that is gone, and doesn’t watch it after a reconnect', async () => {
+  const ask = '{"t":"watch","threadId":"t1"}'
+  it('follows a thread again when it comes back', async () => {
     const socket = await connected()
     const stop = watch()
     socket.say({ t: 'gone', threadId: 't1' })
     expect(events).toEqual([{ topic: 'threads', id: 't1' }])
+    socket.say({ t: 'change', topic: 'forms', id: 'f1' })
+    expect(socket.sent).toEqual([ask])
+    socket.say({ t: 'change', topic: 'projects', id: 'p1' })
+    expect(socket.sent).toEqual([ask, ask])
+    // Still gone: nobody has to hear that twice.
+    events = []
+    socket.say({ t: 'gone', threadId: 't1' })
+    expect(events).toEqual([])
+    socket.say({ t: 'change', topic: 'projects', id: 'p1' })
+    socket.say({ t: 'thread', thread: thread(message('a', 'one')) })
+    socket.say({ t: 'live', threadId: 't1', message: message('b', 'two'), run })
+    expect(texts(seen.at(-1))).toEqual(['one', 'two'])
+    socket.say({ t: 'change', topic: 'projects', id: 'p1' })
+    expect(socket.sent).toEqual([ask, ask, ask])
+    stop()
+    expect(socket.sent.at(-1)).toBe('{"t":"unwatch","threadId":"t1"}')
+  })
+  it('asks for a thread that was gone after a reconnect', async () => {
+    const socket = await connected()
+    watch()
+    socket.say({ t: 'gone', threadId: 't1' })
     socket.hangUp()
     await vi.advanceTimersByTimeAsync(1000)
     FakeSocket.last.open()
-    stop()
-    expect(FakeSocket.last.sent).toEqual([])
+    expect(FakeSocket.last.sent).toEqual([ask])
   })
 })
 
 describe('connection', () => {
+  it('says once that the server is back, but not for the first connection', async () => {
+    const back = vi.fn()
+    const stop = onReconnect(back)
+    const socket = await connected()
+    expect(back).not.toHaveBeenCalled()
+    socket.hangUp()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(back).not.toHaveBeenCalled()
+    FakeSocket.last.open()
+    expect(back).toHaveBeenCalledTimes(1)
+    stop()
+  })
   it('waits longer after each failure, and not at all when the network returns', async () => {
     await api.auth.me()
     const gaps: number[] = []

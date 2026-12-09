@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
 import { keys, storeSaved } from '@/api/queries'
 import { surviveLostAnswer } from '@/lib/lostAnswer'
+import { onReconnect } from '@/lib/reconnect'
 import { same } from '@/lib/same'
 import { applyEdits, checkEdits, collisions, describeEdits, hasEdits, mergeEdits, noEdits, withoutSaved, type Edits } from './edits'
 
@@ -16,11 +17,15 @@ export interface ContentDraft {
   /** The saved page with unsaved typing on top. */
   content: PageContent | null
   issues: ContentIssue[]
+  /** A field has to be fixed before its text can be saved. */
+  invalid: boolean
   status: 'saved' | 'unsaved' | 'saving' | 'failed' | 'collision'
   error: string | null
   change: (patch: Partial<Edits>) => void
   /** Like `change` for one list, starting from its newest items. */
   changeList: (slot: string, update: (items: ListItemValue[]) => ListItemValue[]) => void
+  /** For a field that keeps text to itself until it is complete: whether that is wrong, or null when there is none. */
+  hold: (field: string, wrong: boolean | null) => void
   /** Saves now. Resolves false when something is still unsaved. */
   flush: () => Promise<boolean>
   /** After a collision: save my text over theirs, or drop it. */
@@ -40,6 +45,7 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
   const [issues, setIssues] = useState<ContentIssue[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [held, setHeld] = useState<ReadonlyMap<string, boolean>>(new Map())
 
   // The async save reads these; state only drives what is shown.
   const [update] = useState(() =>
@@ -49,7 +55,7 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
       has: (saved, page) => same(saved.content, page.content),
     }),
   )
-  const now = useRef({ edits: noEdits, base: null as PageContent | null, paused })
+  const now = useRef({ edits: noEdits, base: null as PageContent | null, paused, held })
   const running = useRef<Promise<boolean> | null>(null)
   const timer = useRef(0)
   useEffect(() => {
@@ -61,6 +67,15 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
     now.current.base = hasEdits(next) ? nextBase : null
     setEdits(next)
     setBase(now.current.base)
+  }, [])
+
+  const hold = useCallback((field: string, wrong: boolean | null) => {
+    if ((now.current.held.get(field) ?? null) === wrong) return
+    const next = new Map(now.current.held)
+    if (wrong === null) next.delete(field)
+    else next.set(field, wrong)
+    now.current.held = next
+    setHeld(next)
   }, [])
 
   const save = useCallback(async (): Promise<boolean> => {
@@ -83,6 +98,8 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
       } catch (e) {
         if (!(e instanceof ApiError) || e.code !== 'conflict') {
           setError(e instanceof ApiError ? e.message : 'Something went wrong.')
+          // The screen asks again and says that the project was deleted.
+          if (e instanceof ApiError && e.code === 'not_found') void client.invalidateQueries({ queryKey: keys.project(id), exact: true })
           return false
         }
         // Someone saved first. Look at their version, then try again on top of it.
@@ -96,12 +113,12 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
     clearTimeout(timer.current)
     // Several may wait for the same save. Only one of them starts the next.
     while (running.current) await running.current
-    if (!hasEdits(now.current.edits)) return true
+    if (!hasEdits(now.current.edits)) return now.current.held.size === 0
     setSaving(true)
     const work = save()
     running.current = work
     try {
-      return await work
+      return (await work) && now.current.held.size === 0
     } finally {
       running.current = null
       setSaving(false)
@@ -133,6 +150,7 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
     if (!paused && hasEdits(now.current.edits)) schedule()
   }, [paused, schedule])
   useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => onReconnect(() => void (hasEdits(now.current.edits) && flush())), [flush])
 
   const server = contentOf(project)
   const content = useMemo(() => server && applyEdits(server, edits), [server, edits])
@@ -141,10 +159,12 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
   return {
     content,
     issues: dirty ? issues : [],
-    status: collided && !saving ? 'collision' : error && dirty ? 'failed' : saving ? 'saving' : dirty ? 'unsaved' : 'saved',
+    invalid: (dirty && issues.length > 0) || [...held.values()].includes(true),
+    status: collided && !saving ? 'collision' : error && dirty ? 'failed' : saving ? 'saving' : dirty || held.size > 0 ? 'unsaved' : 'saved',
     error,
     change,
     changeList,
+    hold,
     flush,
     keepMine: () => {
       store(now.current.edits, server)

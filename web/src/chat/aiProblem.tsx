@@ -1,6 +1,5 @@
-import type { AiConnection, ProviderId } from '@pageflow/shared'
-import { useConnections, useMembers, useModels, useWorkspace } from '@/api/queries'
-import { useUser } from '@/app/AppShell'
+import type { AiConnection, ProviderId, Run } from '@pageflow/shared'
+import { useConnections, useMe, useMembers, useModels, useWorkspace } from '@/api/queries'
 import { LinkButton } from '@/ui/Button'
 import { Notice } from '@/ui/Feedback'
 
@@ -19,18 +18,26 @@ export interface AiProblem {
   /** Label of the link to Settings, when the reader can fix it there. */
   fix: string | null
 }
-/** Why this member can't start AI work now and who can change that, or null. A first build always uses Claude; everything else can use any connected model. */
-export function useAiProblem(purpose: 'build' | 'message'): AiProblem | null {
-  const isOwner = useUser().role === 'owner'
+/** Why this member can't start AI work now and who can change that, or null. A first build always uses Claude; a message can use any connected model. */
+export const useAiProblem = (purpose: 'build' | 'message') => useProblem(purpose === 'build' ? 'claude' : 'any')
+
+/** The same for a reply that stopped. It goes on with its own model, so another one doesn't help. */
+export function useRunProblem(run: Run | null | undefined): AiProblem | null {
+  const model = useModels().data?.find((m) => m.id === run?.modelId)
+  return useProblem(model && !model.available ? model.provider : 'any')
+}
+
+function useProblem(needs: ProviderId | 'any'): AiProblem | null {
+  const isOwner = useMe().data?.role === 'owner'
   const models = useModels().data
   const all = useConnections().data
   const workspace = useWorkspace().data
   const owner = useMembers().data?.find((m) => m.role === 'owner')?.name ?? 'the owner'
   if (!models || !all || !workspace) return null
   if (!isOwner && !workspace.membersCanUseAi) return { message: `AI is turned off for members. Ask ${owner} to turn it on.`, fix: null }
-  if (purpose === 'message' && models.some((m) => m.available)) return null
+  if (needs === 'any' && models.some((m) => m.available)) return null
 
-  const connections = purpose === 'build' ? all.filter((c) => c.provider === 'claude') : all
+  const connections = needs === 'any' ? all : all.filter((c) => c.provider === needs)
   const connection = ORDER.flatMap((status) => connections.filter((c) => c.status === status))[0]
   // The answers arrive one by one. Connected without a model means one is out of date.
   if (!connection || connections.some((c) => c.status === 'connected')) return null

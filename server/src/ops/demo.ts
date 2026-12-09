@@ -205,7 +205,7 @@ export async function addDemo(s: Services): Promise<number> {
   for (const { key, answers, page } of EXAMPLES) {
     const submissionId = await once(`response:${key}`, async () => {
       const { publicId, live } = await s.forms.get(owner, formId)
-      await s.publicForms.submit(VISITOR, { publicId, versionId: live!.id, answers, trap: '' })
+      await s.publicForms.submit(VISITOR, { publicId, versionId: live!.id, key: `demo-${key}`, answers, trap: '' })
       return (await s.forms.submissions(owner, formId)).find((r) => r.label === answers.name)!.id
     })
     if (page) await once(`project:${key}`, () => addProject(s, owner, submissionId, page))

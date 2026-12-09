@@ -32,8 +32,8 @@ export class SignedPages {
     return {
       page,
       current: page.visibility === 'private' && page.publicationId === claims.publicationId,
-      // For a copy published since. It doesn't buy any extra time.
-      renew: () => this.url(page, claims.guest, claims.exp - Date.now()),
+      // For a copy published since. It doesn't buy any extra time, and leads back to the same link, where a guest's cookie is.
+      renew: () => this.url({ ...page, slug: claims.slug }, claims.guest, claims.exp - Date.now()),
     }
   }
   #welcome({ guest, projectId }: Claims): boolean {
@@ -42,13 +42,13 @@ export class SignedPages {
 }
 
 /**
- * The link a member's address was made for. It isn't verified, because reloading a tab after
+ * The link an address was made for. It isn't verified, because reloading a tab after
  * ten minutes is normal. It may only lead back to the link, where access is checked again.
  */
 export function expiredSlug(token: string): string | null {
   try {
     const claims = JSON.parse(Buffer.from(token.split('.')[0] ?? '', 'base64url').toString('utf8')) as Partial<Claims> | null
-    return claims?.guest && 'user' in claims.guest && typeof claims.slug === 'string' && SLUG.test(claims.slug) ? claims.slug : null
+    return claims?.guest && typeof claims.slug === 'string' && SLUG.test(claims.slug) ? claims.slug : null
   } catch {
     return null
   }

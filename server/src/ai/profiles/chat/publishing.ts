@@ -1,4 +1,4 @@
-import type { Id, PageLink, PublishInput, Visibility } from '@pageflow/shared'
+import { MAX, type Id, type PageLink, type PublishInput, type Visibility } from '@pageflow/shared'
 import { z } from 'zod'
 import type { Actor } from '../../../http/context'
 import { workspaceSettings } from '../../../members/settings'
@@ -6,12 +6,13 @@ import type { Services } from '../../../services'
 import { isPast } from '../../../util'
 import { defineTool, ToolError, type AnyTool } from '../../contract'
 import { ask, call, id, projectRef, rev } from '../access'
+import { rows } from '../details'
 import { checkLines, getProject } from '../page'
-import { dataPart, day, output, plural, rows, untrusted } from '../text'
+import { dataPart, day, output, plural, untrusted } from '../text'
 
 const project = id.describe('Project id')
 const address = {
-  slug: z.string().min(1).max(80).optional().describe('Last part of the address: lowercase letters, numbers and hyphens'),
+  slug: z.string().min(1).max(MAX.slug).optional().describe('Last part of the address: lowercase letters, numbers and hyphens'),
   visibility: z.enum(['public', 'private']).optional(),
   noindex: z.boolean().optional().describe('True keeps the page out of search engines'),
 }
@@ -171,7 +172,7 @@ export function publishingTools(s: Services): AnyTool[] {
       },
     }),
     defineTool({
-      name: 'create_share_link', effect: 'publish', input: { project, label: z.string().min(1).max(60).optional().describe('Who it is for'), days: z.number().int().min(1).max(90).optional().describe('Default: the workspace’s setting') },
+      name: 'create_share_link', effect: 'publish', input: { project, label: z.string().min(1).max(MAX.shareLabel).optional().describe('Who it is for'), days: z.number().int().min(1).max(90).optional().describe('Default: the workspace’s setting') },
       description: 'Creates a secret link that opens a private live page without signing in. Always asks the member.',
       label: () => 'Creating a share link',
       target: (args, { actor }) => {
@@ -191,8 +192,11 @@ export function publishingTools(s: Services): AnyTool[] {
       }),
       run: (args, { actor }) => {
         const made = ask(s, actor, 'publishing.createShareLink', args.project, { label: args.label ?? 'From chat', days: daysFor(args.days) })
-        // The address is only in the text for the model. Details are stored and logged.
-        return output(`Created share link ${made.id}, which works until ${day(made.expiresAt)}:\n${made.url}\nGive it to the member in your reply, exactly like this. It can’t be shown again. Never use it in a search, on a page or in another tool.`, about(actor, args.project, made.label))
+        // Whoever has the address can open the page, and what a model gets is stored in several places.
+        return output(
+          `Created share link ${made.id}, which works until ${day(made.expiresAt)}. Its address is secret, so you don’t get it. The member sees it under this step for a few minutes. Tell them to copy it from there now, because it can’t be shown again. If they miss it, revoke this link and create another.`,
+          { ...about(actor, args.project, made.label), once: made.url },
+        )
       },
     }),
     defineTool({

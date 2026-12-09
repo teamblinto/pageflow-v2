@@ -3,6 +3,7 @@ import { rpc, type RpcArgs, type RpcMethod, type RpcResult } from '@pageflow/sha
 import { z } from 'zod'
 import { assertOwner, type Actor } from '../../http/context'
 import type { RpcServices, Services } from '../../services'
+import { ToolError } from '../contract'
 
 /**
  * Tools use the same methods as the web app, with the same permissions and argument limits
@@ -10,6 +11,8 @@ import type { RpcServices, Services } from '../../services'
  * checked here like a request.
  */
 export function call<M extends RpcMethod>(s: Services, actor: Actor, method: M, ...args: RpcArgs<M>): RpcResult<M> | Promise<RpcResult<M>> {
+  // A tool that waited for something must not go on with a run that has ended.
+  if (actor.signal?.aborted) throw new ToolError('This run has ended, so nothing was done.')
   const def = rpc[method]
   if (def.access === 'owner') assertOwner(actor)
   else if (def.access !== 'member') throw new Error(`${method} isn’t for tools.`)

@@ -4,9 +4,10 @@ import type { Services } from '../../services'
 import { defineTool, ToolError, type AnyTool, type RunProfile, type RunScope } from '../contract'
 import { part, projectRef, rev } from './access'
 import { BUILD_SYSTEM, buildPrompt, NOTHING_WRITTEN, repairPrompt } from './buildPrompt'
+import { rows } from './details'
 import { checkPage, getProject, projectImages, readBrief, readPage, versionOf, viewImage, viewProject, writePage } from './page'
 import { changeDetails, changeInput, difference } from './slots'
-import { rows, shorten } from './text'
+import { shorten } from './text'
 
 /** Set by the projects service after an interrupted build. A build that finishes takes it away. */
 const INTERRUPTED = 'interrupted'
@@ -63,7 +64,7 @@ export function createBuildProfile(s: Services): RunProfile {
         description: 'Saves changes to the page. Send only what changes. Either everything is saved or nothing, with a list of what is wrong.',
         label: () => 'Writing the page',
         target: (_args, scope) => projectRef(get(scope)),
-        confirm: (args, scope) => ({ title: `Edit “${get(scope).name}”?`, confirmLabel: 'Make the change', details: rows(changeDetails(args)) }),
+        confirm: (args, scope) => ({ title: `Edit “${get(scope).name}”?`, confirmLabel: 'Make the change', details: rows(changeDetails(versionOf(get(scope)), get(scope).content, args)) }),
         run: async ({ rev: base, ...change }, scope) => {
           const first = scope.run.kind === 'build'
           const { diff, ...result } = writePage(s, scope, {
@@ -166,5 +167,7 @@ export function createBuildProfile(s: Services): RunProfile {
       s.projects.settle(projectId, outcome)
       return revisionPart(scope.run.id, projectId)
     },
+    /** A project that stays `building` can't be edited, built or continued. It is the projects service that failed, so this doesn't ask it. */
+    unsettled: (scope) => void s.db.run("UPDATE projects SET status = 'needs_attention' WHERE id = ? AND status = 'building'", projectOf(scope.thread)),
   }
 }

@@ -7,9 +7,11 @@ import { isoIn, isPast, MINUTE, newId } from '../util'
 import { runsDir } from './cleanup'
 import type { AiProvider, ProviderTurn, RunProfiles, RunScope, TurnEvent, TurnInput, TurnOutcome, TurnUsage } from './contract'
 import { Deadline } from './deadline'
+import { OnceValues } from './once'
 import { continuation, transcript } from './prompt'
-import { expiredError, limitError, turnedOff, type Providers } from './providers'
+import { billingError, expiredError, limitError, SAVED, turnedOff, type Providers } from './providers'
 import { newReply, Reply } from './reply'
+import { hideSecrets } from './secrets'
 import type { AiStore, EndStatus, ThreadRow } from './store'
 import { bindTools, type Answer, type Card, type ToolHost } from './tools'
 
@@ -21,21 +23,36 @@ export interface RunLimits {
   /** Model round trips per turn. */
   maxTurns: number
   confirmMs: number
+  /** How long a member can see a secret that a tool made for them. */
+  onceMs: number
   /** Between asking a process to stop and ending it. */
   graceMs: number
   liveMs: number
   saveMs: number
 }
-export const LIMITS: RunLimits = { wallMs: 30 * MINUTE, idleMs: 10 * MINUTE, maxTurns: 60, confirmMs: 5 * MINUTE, graceMs: 5000, liveMs: 50, saveMs: 1000 }
+export const LIMITS: RunLimits = { wallMs: 30 * MINUTE, idleMs: 10 * MINUTE, maxTurns: 60, confirmMs: 5 * MINUTE, onceMs: 10 * MINUTE, graceMs: 5000, liveMs: 50, saveMs: 1000 }
 
 const OUTCOME = { done: 'finished', stopped: 'stopped', interrupted: 'interrupted', failed: 'failed' } as const
-const unexpected = () => new ApiError('network', 'The reply stopped unexpectedly.')
+/** Trying again continues the reply, so it says so. */
+const failure = (what: string) => new ApiError('network', `${what} ${SAVED} Try again to go on from there.`)
+const unexpected = () => failure('The reply stopped unexpectedly.')
+const silent = () => failure('The AI stopped responding.')
 const shown = ({ code, message }: ApiError): Run['error'] => ({ code, message })
+
+/** What a program says about its failure is logged and kept in the run's events. */
+const withoutSecrets = (outcome: TurnOutcome): TurnOutcome => (outcome.status === 'failed' ? { ...outcome, error: { ...outcome.error, message: hideSecrets(outcome.error.message) } } : outcome)
 
 /** The run was settled while its code was still busy. Nothing is left to do. */
 class Ended extends Error {}
 /** The member who started the run was removed or may no longer use AI. */
 class NotAllowed extends Error {
+  constructor(readonly reason: ApiError) {
+    super(reason.message)
+  }
+}
+
+/** The reply came to a limit of ours. Nothing is wrong, so it can simply be continued. */
+class Unfinished extends Error {
   constructor(readonly reason: ApiError) {
     super(reason.message)
   }
@@ -69,6 +86,7 @@ interface Job {
  */
 export class RunQueue {
   readonly #jobs = new Map<Id, Job>()
+  readonly #once: OnceValues
   readonly #maxProcesses: number
   #open = false
   #closing = false
@@ -77,6 +95,7 @@ export class RunQueue {
     private readonly s: Core,
     private readonly o: { store: AiStore; providers: Providers; profiles: RunProfiles; limits: RunLimits },
   ) {
+    this.#once = new OnceValues(o.limits.onceMs)
     const { maxRuns } = s.config.ai
     this.#maxProcesses = maxRuns === 1 ? 1 : maxRuns * 2
     // Turning AI off for members takes effect at once, not at the next tool call.
@@ -94,8 +113,12 @@ export class RunQueue {
     this.s.db.afterCommit(() => this.open())
     return run
   }
-  /** What is stored, with the message being written as it is right now. */
+  /** What is stored, with the message being written as it is right now. Only for people who may see the thread: it can hold secrets that are shown once. */
   detail(thread: ThreadRow): ThreadDetail {
+    const detail = this.#current(thread)
+    return { ...detail, messages: detail.messages.map((m) => this.#once.show(m)) }
+  }
+  #current(thread: ThreadRow): ThreadDetail {
     const detail = this.o.store.detail(thread)
     const job = detail.activeRun && this.#jobs.get(detail.activeRun.id)
     if (!job || job.ended) return detail
@@ -124,10 +147,16 @@ export class RunQueue {
 
   /**
    * Settles what the last process left behind. Runs that never started go on by themselves,
-   * but only after a clean stop: after a crash one of them may have been the reason.
+   * but only after a clean stop: after a crash one of them may have been the reason. A project
+   * that still waits for a build that has ended is told so.
    */
   recover(): void {
     for (const run of this.o.store.activeRuns()) if (run.status !== 'queued' || run.attempts > 0 || !this.s.cleanStart) this.#settle(run.id, 'interrupted', null)
+    for (const run of this.o.store.unsettledBuilds())
+      this.s.db.tx(() => {
+        this.#outcome(run, this.o.store.anyThread(run.threadId), 'interrupted')
+        this.#announce(run.threadId)
+      })
   }
   open(): void {
     this.#open = true
@@ -172,14 +201,14 @@ export class RunQueue {
       reply: new Reply(run, {
         liveMs: limits.liveMs,
         saveMs: limits.saveMs,
-        publish: (now, message) => bus.thread(thread.id, { t: 'live', threadId: thread.id, message, run: now }),
+        publish: (now, message) => bus.thread(thread.id, { t: 'live', threadId: thread.id, message: message && this.#once.show(message), run: now }),
         save: (now, message) => this.#save(now, message),
       }),
       abort: new AbortController(),
       deadline: new Deadline(limits, (why) =>
         this.#guard('a late run couldn’t be ended', () => {
           store.event(runId, 'timeout', { why })
-          this.#settle(runId, 'failed', new ApiError('network', why === 'wall' ? 'The reply took too long, so it was stopped.' : 'The AI stopped responding.'))
+          this.#settle(runId, 'failed', why === 'wall' ? failure('The reply took too long, so it was stopped.') : silent())
         }),
       ),
       turn: null,
@@ -208,6 +237,7 @@ export class RunQueue {
     if (err instanceof Ended || job.ended) return
     const { run } = job.reply
     if (err instanceof NotAllowed) return this.stop(run.id, err.reason)
+    if (err instanceof Unfinished) return this.#settle(run.id, 'interrupted', err.reason)
     if (!(err instanceof ApiError)) this.s.log.error('a run failed', { runId: run.id, err })
     this.#settle(run.id, 'failed', err instanceof ApiError ? err : unexpected())
   }
@@ -253,7 +283,7 @@ export class RunQueue {
     const runId = job.reply.run.id
     job.sessionId = input.resumeSessionId
     job.turn = provider.startTurn({ ...input, onEvent: (e) => this.#event(job, provider, e) })
-    const outcome = await job.turn.done
+    const outcome = withoutSecrets(await job.turn.done)
     job.turn = null
     clearTimeout(job.killer)
     const { usage } = outcome
@@ -271,23 +301,23 @@ export class RunQueue {
     if (outcome.status === 'done') return
     if (outcome.status === 'interrupted') throw unexpected()
     const { name, id } = provider
-    const { code, message, resetsAt } = outcome.error
+    const { code, message } = outcome.error
     this.s.log.warn('an AI turn failed', { runId: job.reply.run.id, provider: id, code, message })
     switch (code) {
       case 'limit':
         this.s.bus.change('ai')
-        throw limitError(name, resetsAt ?? provider.connection().resetsAt)
+        throw limitError(name, 'during')
       case 'signed_out':
       case 'wrong_billing':
         this.s.bus.change('ai')
         void provider.refresh().catch((err: unknown) => this.s.log.warn('the AI connection couldn’t be checked', { provider: id, err }))
-        throw code === 'signed_out' ? expiredError(name) : new ApiError('ai_unavailable', `${name} isn’t signed in with a subscription. The owner can reconnect it in Settings.`)
+        throw code === 'signed_out' ? expiredError(name, 'during') : billingError(name)
       case 'timeout':
-        throw new ApiError('network', 'The AI stopped responding.')
+        throw silent()
       case 'max_turns':
-        throw new ApiError('network', 'This took more steps than one reply may have. Continue to let it go on.')
+        throw new Unfinished(new ApiError('network', `This needs more steps than one reply can have. ${SAVED} Continue to let it go on.`))
       case 'provider':
-        throw new ApiError('network', `${name} couldn’t finish this reply. Try again.`)
+        throw failure(`${name} couldn’t finish this reply.`)
       default:
         throw unexpected()
     }
@@ -339,7 +369,7 @@ export class RunQueue {
     const { run } = reply
     // Approving must not let a member do with the owner's run what only the owner may do.
     const limited = approvedBy !== undefined && approvedBy !== run.startedBy && this.s.users.find(approvedBy)?.role !== 'owner'
-    const actor = (): Actor => (limited ? { ...this.#actor(run), role: 'member' } : this.#actor(run))
+    const actor = (): Actor => ({ ...this.#actor(run), ...(limited ? { role: 'member' } : {}), signal: job.abort.signal })
     return {
       run: { id: run.id, kind: run.kind, threadId: run.threadId },
       thread: { id: thread.id, kind: thread.kind, projectId: thread.project_id, title: thread.title },
@@ -374,8 +404,9 @@ export class RunQueue {
         deadline.beat()
         return reply.startTool(part)
       },
-      endTool: (id, patch) => {
+      endTool: (id, patch, once) => {
         deadline.beat()
+        if (once !== undefined) this.#once.keep(id, once)
         reply.endTool(id, patch)
       },
       event: (type, data) => this.o.store.event(run.id, type, data),
@@ -468,15 +499,17 @@ export class RunQueue {
   /** What the profile makes of the result. Its failure must not keep the run from ending. */
   #outcome(run: Run, t: ThreadRow, status: EndStatus): MessagePart[] {
     const { raw } = this.s.db
+    const profile = this.o.profiles[t.kind]
+    const scope = { run: { id: run.id, kind: run.kind, threadId: run.threadId }, thread: { id: t.id, kind: t.kind, projectId: t.project_id, title: t.title } }
     raw.exec('SAVEPOINT settled')
     try {
-      const scope = { run: { id: run.id, kind: run.kind, threadId: run.threadId }, thread: { id: t.id, kind: t.kind, projectId: t.project_id, title: t.title } }
-      const parts = this.o.profiles[t.kind].settled?.(scope, OUTCOME[status]) ?? []
+      const parts = profile.settled?.(scope, OUTCOME[status]) ?? []
       raw.exec('RELEASE settled')
       return parts
     } catch (err) {
       raw.exec('ROLLBACK TO settled; RELEASE settled')
       this.s.log.error('the result of a run couldn’t be processed', { runId: run.id, err })
+      this.#guard('a run left something unfinished', () => profile.unsettled?.(scope))
       return []
     }
   }

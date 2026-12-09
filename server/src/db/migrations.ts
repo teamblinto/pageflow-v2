@@ -312,4 +312,16 @@ CREATE TABLE audit_log (
 ) STRICT;
 `,
   },
+  {
+    version: 2,
+    name: 'retried responses',
+    sql: `
+-- Made up by the visitor's page, so sending an answer twice stores it once.
+ALTER TABLE submissions ADD COLUMN request_key TEXT;
+CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_key);
+-- Everything a list shows, so it never has to read past the answers.
+DROP INDEX submissions_form;
+CREATE INDEX submissions_list ON submissions (form_id, created_at, id, form_version_id, label);
+`,
+  },
 ]

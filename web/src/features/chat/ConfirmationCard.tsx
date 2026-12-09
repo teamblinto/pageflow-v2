@@ -4,6 +4,7 @@ import { Check, Clock, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '@/api'
 import { useAction } from '@/api/queries'
+import { plural } from '@/lib/format'
 import { AssetLink } from '@/chat/ChatLog'
 import { Button } from '@/ui/Button'
 import css from './chatPage.module.css'
@@ -48,12 +49,7 @@ function Request({ part, onAnswer, onFailed, onExpired }: RequestProps) {
           <dt>{KIND_LABEL[part.target.kind]}</dt>
           <dd><AssetLink asset={part.target} className="text-link" /></dd>
         </div>
-        {part.details.map((d) => (
-          <div key={d.label}>
-            <dt>{d.label}</dt>
-            <dd>{d.value}</dd>
-          </div>
-        ))}
+        {part.details.map((d, i) => <Detail key={i} {...d} />)}
       </dl>
       <div className={css.requestFoot}>
         <Countdown until={part.expiresAt} onEnd={onExpired} />
@@ -61,6 +57,51 @@ function Request({ part, onAnswer, onFailed, onExpired }: RequestProps) {
         <Button variant={part.kind === 'destructive' ? 'danger' : 'primary'} loading={answer === true} disabled={answer === false} onClick={() => send(true)}>{part.confirmLabel}</Button>
       </div>
     </section>
+  )
+}
+
+/** Longer texts, and those with line breaks, get the full width and start folded. */
+const INLINE_LENGTH = 160
+const FOLDED_LENGTH = 400
+const FOLDED_LINES = 6
+const isShort = (text: string) => text.length <= INLINE_LENGTH && !text.includes('\n')
+
+function Detail({ label, value, before }: ConfirmationPart['details'][number]) {
+  const short = isShort(value) && isShort(before ?? '')
+  const show = (name: string, text: string) => (short ? text || <em>Empty</em> : <LongText name={name} text={text} />)
+  return (
+    <div data-long={!short || undefined}>
+      <dt>{label}</dt>
+      {before === undefined ? (
+        <dd>{show(label, value)}</dd>
+      ) : (
+        <>
+          <dd><span className={css.side}>Now </span>{show(`${label}, now`, before)}</dd>
+          <dd><span className={css.side}>New </span>{show(`${label}, new`, value)}</dd>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The start of a text, then all of it. The button says how much is missing, because the rest is approved too. */
+function LongText({ name, text }: { name: string; text: string }) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  // Never half of a character that takes two places.
+  const start = text.split('\n', FOLDED_LINES).join('\n').slice(0, FOLDED_LENGTH).replace(/[\uD800-\uDBFF]$/, '')
+  const hidden = text.length - start.length
+  const action = open ? 'Show less' : `Show all, ${plural(hidden, 'more character')}`
+  if (!text) return <em>Empty</em>
+  return (
+    <>
+      {/* Focusable so a long text can be scrolled from the keyboard. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <pre id={id} className={css.longText} role="region" aria-label={name} tabIndex={open ? 0 : undefined}>{open ? text : start}{!open && hidden > 0 && '…'}</pre>
+      {hidden > 0 && (
+        <Button size="sm" aria-label={`${action} of ${name}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{action}</Button>
+      )}
+    </>
   )
 }
 
