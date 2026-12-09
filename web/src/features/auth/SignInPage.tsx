@@ -9,19 +9,11 @@ import css from './auth.module.css'
 import { AuthLayout, FieldSkeleton } from './AuthLayout'
 import formCss from './form.module.css'
 import { GoogleMark } from './GoogleMark'
+import { googleProblem } from './googleProblem'
 import { PasswordField } from './PasswordField'
 import { setSessionUser, useLeaveTo } from './session'
 import { useFieldErrors } from './useFieldErrors'
 import { emailProblem } from './validate'
-
-/** Why Google sign-in came back without a member. The server puts the code in the address. */
-const PROBLEMS: Record<string, string> = {
-  google_unknown: 'No member uses this Google account. Choose another one, or ask your workspace owner for an invite.',
-  google_unverified: 'Google hasn’t verified this account’s email address. Use another account, or your password.',
-  google_cancelled: 'Google sign-in was cancelled.',
-  google_expired: 'Google sign-in took too long. Try again.',
-  google_failed: 'Google sign-in didn’t work. Try again, or use your password.',
-}
 
 export default function SignInPage({ next, problem }: { next: string; problem: string | null }) {
   const [email, setEmail] = useState('')
@@ -30,7 +22,7 @@ export default function SignInPage({ next, problem }: { next: string; problem: s
   useLeaveTo(next, Boolean(useMe().data))
 
   const methods = useSignInMethods()
-  const google = useAction(() => api.auth.signInWithGoogle(next), { onSuccess: setSessionUser })
+  const google = useAction(() => api.auth.signInWithGoogle({ next }), { onSuccess: setSessionUser })
   const signIn = useAction(api.auth.signIn, {
     onSuccess: setSessionUser,
     onError: (error) => error.code === 'invalid' && show({ password: error.message }),
@@ -57,7 +49,7 @@ export default function SignInPage({ next, problem }: { next: string; problem: s
     >
       {problem && google.isIdle && signIn.isIdle && (
         <div className={css.problem}>
-          <Notice tone="danger">{PROBLEMS[problem] ?? 'Signing in didn’t work. Try again.'}</Notice>
+          <Notice tone="danger">{googleProblem(problem)}</Notice>
         </div>
       )}
       {methods.data?.google && (

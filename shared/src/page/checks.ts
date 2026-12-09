@@ -2,8 +2,12 @@ import type { Answers, BriefAnswer, FormSchema, PageCheck, PageContent, SlotDef,
 import { isImage, isLink, isList, validateContent } from './content'
 
 const same = (a: SlotValue | undefined, b: SlotValue | undefined) => JSON.stringify(a) === JSON.stringify(b)
-/** Short headings such as "How it works" may legitimately equal the sample. */
-const mayMatchSample = (def: SlotDef) => def.type === 'image' || /\.(title|label)$/.test(def.key)
+/**
+ * Buttons and headings such as "How it works" may legitimately equal the sample. The page's
+ * own title and its main headline can't: they say what this one page is about.
+ */
+const mayMatchSample = (manifest: SlotManifest, def: SlotDef) =>
+  def.type === 'image' || /\.label$/.test(def.key) || (/\.title$/.test(def.key) && def.section !== null && def.section !== manifest.sections[0]?.key)
 
 /** Everything about a page that can be checked without a browser. */
 export function checkPage(manifest: SlotManifest, sample: PageContent, content: PageContent): PageCheck[] {
@@ -20,11 +24,11 @@ export function checkPage(manifest: SlotManifest, sample: PageContent, content: 
     const where = section ? `${section}: ${def.label.toLowerCase()}` : def.label
     if (def.type === 'link') {
       if (isLink(value) && value.href === '#') checks.push({ id: `link:${def.key}`, severity: 'warning', message: `${where} doesn’t go anywhere yet.`, slot: def.key })
-    } else if (!mayMatchSample(def) && same(value, sample.slots[def.key])) {
+    } else if (!mayMatchSample(manifest, def) && same(value, sample.slots[def.key])) {
       checks.push({ id: `sample:${def.key}`, severity: 'error', message: `Replace the sample content in ${where}.`, slot: def.key })
     }
     if (isImage(value) && !value.alt.trim()) checks.push({ id: `alt:${def.key}`, severity: 'warning', message: `${where} has no alt text.`, slot: def.key })
-    if (isList(value) && value.length === 0) checks.push({ id: `empty:${def.key}`, severity: 'error', message: `${where} is empty.`, slot: def.key })
+    if (isList(value) && value.length === 0 && def.minItems !== 0) checks.push({ id: `empty:${def.key}`, severity: 'error', message: `${where} is empty.`, slot: def.key })
   }
   return checks
 }

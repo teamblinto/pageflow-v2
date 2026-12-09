@@ -54,8 +54,8 @@ export interface ApiClient {
     checkSetupToken: (token: string) => Promise<{ workspaceName: string }>
     createOwner: (input: { token: string; workspaceName: string; name: string; email: string; password: string }) => Promise<User>
     signIn: (input: { email: string; password: string }) => Promise<User>
-    /** Leaves the app for Google and comes back to `next`. Resolves only where no redirect is needed. */
-    signInWithGoogle: (next?: string) => Promise<User>
+    /** Leaves the app for Google and comes back to `next`, or joins with an invite. Resolves only where no redirect is needed. */
+    signInWithGoogle: (input?: { next?: string; invite?: string }) => Promise<User>
     signOut: () => Promise<void>
     /** Resolves whether or not the address exists. */
     requestPasswordReset: (email: string) => Promise<void>

@@ -10,7 +10,7 @@ import type {
   TemplateFiles,
   TemplateIssue,
 } from '../types'
-import { attr, cleanText, elementsOf, find, parseDocument, setChildren, textOf, toFragment, toHtml, walk } from './dom'
+import { attr, cleanText, elementsOf, find, isSafeImage, isSafeLink, parseDocument, setChildren, textOf, toFragment, toHtml, walk } from './dom'
 import type { Element } from './dom'
 
 export const SLOT_ATTRS = {
@@ -54,10 +54,13 @@ function labelFor(key: string, section: string | null): string {
   return humanize(short)
 }
 
+/** A link slot on a form is where the form sends its answers. */
+export const linkAttr = (el: Element) => (el.tagName === 'form' ? 'action' : 'href')
+
 /** Scalar slots declared on one element, with the element's own sample value. */
 export function scalarSlots(el: Element, section: string | null): { def: SlotDef; sample: ScalarSlotValue }[] {
   const found: { def: SlotDef; sample: ScalarSlotValue }[] = []
-  const add = (key: string | null, type: SlotDef['type'], sample: ScalarSlotValue) => {
+  const add = (key: string | null, type: SlotDef['type'], sample: () => ScalarSlotValue) => {
     if (!key) return
     const label = attr(el, 'data-pf-label')
     found.push({
@@ -70,14 +73,14 @@ export function scalarSlots(el: Element, section: string | null): { def: SlotDef
         required: true,
         ...(type === 'text' || type === 'rich' ? { maxLength: toNumber(attr(el, 'data-pf-max')) ?? 300 } : {}),
       },
-      sample,
+      sample: sample(),
     })
   }
-  add(attr(el, SLOT_ATTRS.text), 'text', cleanText(textOf(el)))
-  add(attr(el, SLOT_ATTRS.content), 'text', attr(el, 'content') ?? '')
-  add(attr(el, SLOT_ATTRS.rich), 'rich', cleanText(toHtml(el)))
-  add(attr(el, SLOT_ATTRS.image), 'image', { src: attr(el, 'src') ?? '', alt: attr(el, 'alt') ?? '' })
-  add(attr(el, SLOT_ATTRS.link), 'link', { href: attr(el, 'href') ?? '#' })
+  add(attr(el, SLOT_ATTRS.text), 'text', () => cleanText(textOf(el)))
+  add(attr(el, SLOT_ATTRS.content), 'text', () => attr(el, 'content') ?? '')
+  add(attr(el, SLOT_ATTRS.rich), 'rich', () => cleanText(toHtml(el)))
+  add(attr(el, SLOT_ATTRS.image), 'image', () => ({ src: attr(el, 'src') ?? '', alt: attr(el, 'alt') ?? '' }))
+  add(attr(el, SLOT_ATTRS.link), 'link', () => ({ href: attr(el, linkAttr(el)) ?? '#' }))
   return found
 }
 
@@ -156,6 +159,41 @@ export function readTemplate(html: string): { manifest: SlotManifest; sample: Pa
 const lineOf = (el: Element) => el.sourceCodeLocation?.startLine
 const isExternal = (url: string) => /^(https?:)?\/\//i.test(url.trim())
 
+/** Their text is code or isn't shown, so a slot there could change how the page works. */
+const CODE_TAGS = new Set(['script', 'style', 'noscript', 'template', 'noembed', 'noframes', 'xmp', 'plaintext'])
+const BANNED_TAGS = new Set(['iframe', 'object', 'embed', 'frame', 'frameset', 'applet', 'base', 'portal'])
+/** Attributes that load a file. */
+const FILE_ATTRS = new Set(['src', 'srcset', 'imagesrcset', 'poster', 'background', 'data', 'manifest', 'ping'])
+const SVG_REFERENCES = new Set(['use', 'image', 'feimage', 'mpath', 'textpath', 'pattern', 'lineargradient', 'radialgradient', 'filter'])
+
+/** Every file a stylesheet asks for that isn't inside it. `#id` points into the page itself. */
+function outsideFiles(css: string): string[] {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const urls = [...plain.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"]*))\s*\)?/gi)].map((m) => (m[1] ?? m[2] ?? m[3] ?? '').trim())
+  return urls.filter((url) => !/^(data:|#)/i.test(url))
+}
+
+/** An escape such as `@\\69mport` means the same to a browser. */
+const unescapeCss = (css: string) => css.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi, (_all, hex: string | undefined, char: string | undefined) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : (char ?? '')))
+
+/** What is wrong with the CSS of a file, a <style> or a style attribute. */
+function cssProblem(source: string): string | null {
+  const css = unescapeCss(source)
+  if (/@import/i.test(css)) return '@import isn’t allowed.'
+  const [file] = outsideFiles(css)
+  if (file === undefined) return /image-set\(\s*['"](?!data:)/i.test(css) ? 'A file in image-set() isn’t part of the template. Include it as a data: address.' : null
+  return isExternal(file) ? 'External file in url(). Templates must be self-contained.' : `The file “${file}” in url() isn’t part of the template. Include it as a data: address.`
+}
+
+function fileProblem(el: Element, name: string, value: string): string | null {
+  const url = value.trim()
+  if (name === 'src' && el.tagName === 'script') return isExternal(url) ? `External file “${url}”. Templates must be self-contained.` : url === 'script.js' ? null : `Script “${url}” doesn’t exist. Use script.js.`
+  // Commas also occur inside data: addresses, so a set is allowed only when all of it is one.
+  if (name === 'src' && el.tagName === 'img' ? isSafeImage(url) : /^data:/i.test(url) && !/\s(https?:)?\/\//i.test(url)) return null
+  if (isExternal(url) || /(https?:)?\/\//i.test(url)) return `External file “${url.slice(0, 80)}”. Templates must be self-contained.`
+  return `The file “${url.slice(0, 80)}” isn’t part of the template. Include it as a data: address.`
+}
+
 /** Import checks. Errors block a version; warnings don't. */
 export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
   const issues: TemplateIssue[] = []
@@ -175,8 +213,10 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
     for (const { name, value } of el.attrs) {
       if (name.startsWith('data-pf-') && !KNOWN_ATTRS.has(name)) add('error', 'index.html', `Unknown marker ${name}.`, line)
       if (/^on[a-z]+$/.test(name)) add('error', 'index.html', `Move the inline ${name} handler to script.js.`, line)
-      if ((name === 'src' || name === 'srcset' || name === 'poster') && isExternal(value))
-        add('error', 'index.html', `External file “${value}”. Templates must be self-contained.`, line)
+      const problem = FILE_ATTRS.has(name) ? fileProblem(el, name, value) : name === 'style' ? cssProblem(value) : null
+      if (problem) add('error', 'index.html', problem, line)
+      if ((name === 'href' || name === 'xlink:href') && SVG_REFERENCES.has(el.tagName.toLowerCase()) && !/^\s*(#|data:image\/)/i.test(value))
+        add('error', 'index.html', `The file “${value.slice(0, 80)}” isn’t part of the template.`, line)
     }
     if (el.tagName === 'link') {
       const href = attr(el, 'href') ?? ''
@@ -184,18 +224,36 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
       else if (attr(el, 'rel') === 'stylesheet' && href !== 'styles.css')
         add('error', 'index.html', `Stylesheet “${href}” doesn’t exist. Use styles.css.`, line)
     }
-    if (el.tagName === 'script') {
-      const src = attr(el, 'src')
-      if (src && !isExternal(src) && src !== 'script.js')
-        add('error', 'index.html', `Script “${src}” doesn’t exist. Use script.js.`, line)
+    if (el.tagName === 'style') {
+      const problem = cssProblem(textOf(el))
+      if (problem) add('error', 'index.html', problem, line)
     }
-    if (el.tagName === 'iframe' || el.tagName === 'object' || el.tagName === 'embed')
+    if (el.tagName === 'a' || el.tagName === 'area') {
+      const href = attr(el, 'href')
+      if (href !== null && !isSafeLink(href)) add('error', 'index.html', `The link “${href.slice(0, 80)}” doesn’t work on a page of its own. Use https://, mailto:, tel: or #.`, line)
+    }
+    if (el.tagName === 'form') {
+      const action = attr(el, 'action')
+      if (!action || !/^(https:\/\/|#$)/i.test(action.trim())) add('error', 'index.html', 'A form needs an action that starts with https://, or # with data-pf-link so it can be filled in.', line)
+    }
+    if (el.attrs.some((a) => a.name === 'formaction')) add('error', 'index.html', 'formaction isn’t allowed. Set the action on the form.', line)
+    if (el.tagName === 'meta') {
+      const equiv = attr(el, 'http-equiv')
+      if (equiv !== null && !/^(content-type|x-ua-compatible)$/i.test(equiv.trim())) add('error', 'index.html', `<meta http-equiv="${equiv}"> isn’t allowed.`, line)
+    }
+    if (BANNED_TAGS.has(el.tagName))
       add('error', 'index.html', `<${el.tagName}> isn’t allowed.`, line)
     if (el.tagName === 'img' && attr(el, 'alt') === null) add('warning', 'index.html', 'Image without alt text.', line)
     if (attr(el, SLOT_ATTRS.image) !== null && el.tagName !== 'img')
       add('error', 'index.html', 'data-pf-image only works on <img>.', line)
-    if (attr(el, SLOT_ATTRS.link) !== null && el.tagName !== 'a')
-      add('error', 'index.html', 'data-pf-link only works on <a>.', line)
+    if (attr(el, SLOT_ATTRS.link) !== null && el.tagName !== 'a' && el.tagName !== 'form')
+      add('error', 'index.html', 'data-pf-link only works on <a> and <form>.', line)
+    if (attr(el, SLOT_ATTRS.content) !== null && (el.tagName !== 'meta' || attr(el, 'http-equiv') !== null))
+      add('error', 'index.html', 'data-pf-content only works on <meta name="…">.', line)
+    if ((attr(el, SLOT_ATTRS.text) !== null || attr(el, SLOT_ATTRS.rich) !== null) && CODE_TAGS.has(el.tagName))
+      add('error', 'index.html', `Text in <${el.tagName}> can’t be editable.`, line)
+    if (attr(el, SLOT_ATTRS.rich) !== null && (el.tagName === 'title' || el.tagName === 'textarea'))
+      add('error', 'index.html', `<${el.tagName}> can only hold plain text. Use data-pf-text.`, line)
 
     if (insideList) return
     for (const { def } of scalarSlots(el, null)) {
@@ -225,10 +283,14 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
     add('warning', 'index.html', 'The page title isn’t editable. Add data-pf-text="meta.title" to <title>.', title ? lineOf(title) : undefined)
   if (slotCount === 0) add('error', 'index.html', 'No editable places found. Mark at least one with data-pf-text.')
 
-  files['styles.css'].split('\n').forEach((text, i) => {
-    if (/@import/i.test(text)) add('error', 'styles.css', '@import isn’t allowed.', i + 1)
-    else if (/url\(\s*['"]?(https?:)?\/\//i.test(text)) add('error', 'styles.css', 'External file in url(). Templates must be self-contained.', i + 1)
+  const cssIssues = files['styles.css'].split('\n').flatMap((text, i) => {
+    const message = cssProblem(text)
+    return message ? [{ message, line: i + 1 }] : []
   })
+  for (const { message, line } of cssIssues) add('error', 'styles.css', message, line)
+  // What is spread over several lines only shows in the whole file.
+  const whole = cssIssues.length === 0 ? cssProblem(files['styles.css']) : null
+  if (whole) add('error', 'styles.css', whole)
   files['script.js'].split('\n').forEach((text, i) => {
     if (/\b(fetch|XMLHttpRequest|WebSocket|importScripts)\b|\bimport\s*\(/.test(text))
       add('error', 'script.js', 'Templates can’t make network requests.', i + 1)
@@ -240,14 +302,14 @@ export function validateTemplate(files: TemplateFiles): TemplateIssue[] {
  * The locked part of a page: all slot values removed and lists reduced to one
  * item. Two pages conform to the same template when their skeletons match.
  */
-export function skeletonOf(html: string, hiddenSections: string[] = []): string {
+export function skeletonOf(html: string, hiddenSections: string[] = [], emptyLists: string[] = []): string {
   const doc = parseDocument(html)
   const blank = (el: Element) => {
     if (attr(el, SLOT_ATTRS.text) !== null || attr(el, SLOT_ATTRS.rich) !== null) el.childNodes = []
     const varies = (name: string) =>
       (name === 'content' && (attr(el, SLOT_ATTRS.content) !== null || attr(el, 'data-pf-var') !== null)) ||
       ((name === 'src' || name === 'alt') && attr(el, SLOT_ATTRS.image) !== null) ||
-      (name === 'href' && attr(el, SLOT_ATTRS.link) !== null)
+      (name === linkAttr(el) && attr(el, SLOT_ATTRS.link) !== null)
     el.attrs = el.attrs.filter((a) => !varies(a.name))
   }
   walk(doc, (el) => {
@@ -257,9 +319,10 @@ export function skeletonOf(html: string, hiddenSections: string[] = []): string 
       return false
     }
     blank(el)
-    if (attr(el, SLOT_ATTRS.list) !== null) {
+    const list = attr(el, SLOT_ATTRS.list)
+    if (list !== null) {
       const first = elementsOf(el)[0]
-      setChildren(el, first ? [first] : [])
+      setChildren(el, first && !emptyLists.includes(list) ? [first] : [])
     }
     return true
   })

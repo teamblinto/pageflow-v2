@@ -2,6 +2,7 @@ import {
   adaptContent,
   ApiError,
   conformsToTemplate,
+  emptyLists,
   fillTemplate,
   isImage,
   isList,
@@ -105,7 +106,7 @@ function checkFit(media: Media, version: TemplateVersion, hash: string, content:
   if (issues.length > 0) throw refuse(issues)
   const html = fillTemplate(version.files, content)
   // The stored hash also notices a template that isn't what was published.
-  if (conformsToTemplate(html, version.files, content) && (content.hiddenSections.length > 0 || skeletonHash(html) === hash)) return
+  if (conformsToTemplate(html, version.files, content) && (content.hiddenSections.length > 0 || emptyLists(content).length > 0 || skeletonHash(html) === hash)) return
   throw refuse(misfits(version, content).map(({ key, label }) => ({ path: key, message: `${label} doesn’t fit in its place on the page. Use simpler text without links.` })))
 }
 

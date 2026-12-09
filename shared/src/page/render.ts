@@ -2,7 +2,7 @@ import type { ListItemValue, PageContent, SlotValue, TemplateFiles } from '../ty
 import { attr, cloneElement, elementsOf, find, isSafeImage, isSafeLink, parseDocument, sanitizeInline, setAttr, setChildren, setText, toFragment, toHtml, walk } from './dom'
 import type { Element, ParentNode } from './dom'
 import { isImage, isLink, isList } from './content'
-import { SLOT_ATTRS, skeletonOf } from './template'
+import { SLOT_ATTRS, linkAttr, skeletonOf } from './template'
 
 function fillScalar(el: Element, get: (key: string) => SlotValue | undefined): void {
   const text = attr(el, SLOT_ATTRS.text)
@@ -31,7 +31,7 @@ function fillScalar(el: Element, get: (key: string) => SlotValue | undefined): v
   const link = attr(el, SLOT_ATTRS.link)
   if (link !== null) {
     const value = get(link)
-    if (isLink(value) && isSafeLink(value.href)) setAttr(el, 'href', value.href)
+    if (isLink(value) && isSafeLink(value.href)) setAttr(el, linkAttr(el), value.href)
   }
 }
 
@@ -76,9 +76,12 @@ export function fillTemplate(files: TemplateFiles, content: PageContent): string
   return toHtml(doc)
 }
 
+/** Lists that allow no items leave nothing on the page to compare. */
+export const emptyLists = (content: PageContent): string[] => Object.keys(content.slots).filter((key) => isList(content.slots[key]) && content.slots[key].length === 0)
+
 /** True when the rendered page differs from its template only in slot values. */
 export function conformsToTemplate(html: string, files: TemplateFiles, content: PageContent): boolean {
-  return skeletonOf(html) === skeletonOf(files['index.html'], content.hiddenSections)
+  return skeletonOf(html) === skeletonOf(files['index.html'], content.hiddenSections, emptyLists(content))
 }
 
 /** Blocks every outside connection, also when the document is opened directly. */

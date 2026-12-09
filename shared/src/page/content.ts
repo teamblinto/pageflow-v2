@@ -39,7 +39,12 @@ function checkSlot(def: SlotDef, value: SlotValue | undefined, path: string): Co
       if (!isList(value)) return issue(`${def.label} must be a list.`)
       if (def.minItems && value.length < def.minItems) return issue(`${def.label} needs at least ${def.minItems} items.`)
       if (def.maxItems && value.length > def.maxItems) return issue(`${def.label} allows up to ${def.maxItems} items.`)
-      return value.flatMap((item, i) => (def.fields ?? []).flatMap((field) => checkSlot(field, item[field.key], `${path}[${i}].${field.key}`)))
+      return value.flatMap((item, i) => [
+        ...Object.keys(item)
+          .filter((key) => !def.fields?.some((field) => field.key === key))
+          .map((key) => ({ path: `${path}[${i}].${key}`, message: `Items in ${def.label} have no “${key}”.` })),
+        ...(def.fields ?? []).flatMap((field) => checkSlot(field, item[field.key], `${path}[${i}].${field.key}`)),
+      ])
     }
   }
 }

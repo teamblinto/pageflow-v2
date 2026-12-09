@@ -56,7 +56,15 @@ const forgotPassword = createRoute({ getParentRoute: () => root, path: '/forgot-
 const ResetPassword = lazy(() => import('./features/auth/ResetPasswordPage'))
 const resetPassword = createRoute({ getParentRoute: () => root, path: '/reset-password/$token', component: () => <ResetPassword token={resetPassword.useParams().token} /> })
 const AcceptInvite = lazy(() => import('./features/auth/AcceptInvitePage'))
-const invite = createRoute({ getParentRoute: () => root, path: '/invite/$token', component: () => <AcceptInvite token={invite.useParams().token} /> })
+const invite = createRoute({
+  getParentRoute: () => root,
+  path: '/invite/$token',
+  validateSearch: (s: Record<string, unknown>): { error?: string } => {
+    const error = text(s['error'])
+    return error ? { error } : {}
+  },
+  component: () => <AcceptInvite token={invite.useParams().token} problem={invite.useSearch().error ?? null} />,
+})
 const OwnerSetup = lazy(() => import('./features/auth/OwnerSetupPage'))
 const ownerSetup = createRoute({ getParentRoute: () => root, path: '/setup/$token', component: () => <OwnerSetup token={ownerSetup.useParams().token} /> })
 const PublicForm = lazy(() => import('./features/forms/PublicFormPage'))

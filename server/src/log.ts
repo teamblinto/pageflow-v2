@@ -5,7 +5,7 @@ const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 
 /** Fields that are never written. */
 const SECRET_KEY = /^(code|cookies?|authorization|proxy-authorization|password|passwd|set-cookie|credentials?|sid|answers)$|token$|secret$|api[-_]?key$/i
 /** Tokens that travel in addresses: invites, resets, setup, share links and signed pages. */
-const SECRET_URL = /(\/(?:invite|reset-password|setup|_v)\/|[?&](?:share|token|code|state)=)[^/?&#\s"]+/g
+const SECRET_URL = /(\/(?:invite|reset-password|setup|_v)\/|[?&](?:share|invite|token|code|state)=)[^/?&#\s"]+/g
 export const redactUrl = (url: string): string => url.replace(SECRET_URL, '$1[redacted]')
 
 type Fields = Record<string, unknown>

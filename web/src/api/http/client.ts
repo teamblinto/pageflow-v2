@@ -163,11 +163,11 @@ export function createHttpClient(): ApiClient {
       createOwner: (input) => signsIn(call('auth.createOwner', [input])),
       resetPassword: (input) => signsIn(call('auth.resetPassword', [input])),
       acceptInvite: (input) => signsIn(call('auth.acceptInvite', [input])),
-      signInWithGoogle: (next = '/') =>
+      signInWithGoogle: ({ next = '/', invite } = {}) =>
         new Promise((_resolve, reject) => {
           // Back from Google with the browser's Back button, to this page as it was.
           window.addEventListener('pageshow', () => reject(new ApiError('expired', 'Google sign-in was cancelled.')), { once: true })
-          location.assign(`/api/auth/google/start?next=${encodeURIComponent(next)}`)
+          location.assign(`/api/auth/google/start?${new URLSearchParams(invite ? { invite } : { next })}`)
         }),
       async signOut() {
         await call('auth.signOut', [])

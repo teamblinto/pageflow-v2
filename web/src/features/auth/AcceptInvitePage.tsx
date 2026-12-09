@@ -2,22 +2,25 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
-import { useAction, useMe } from '@/api/queries'
+import { useAction, useMe, useSignInMethods } from '@/api/queries'
 import { Button, LinkButton } from '@/ui/Button'
-import { ErrorState, Skeleton } from '@/ui/Feedback'
+import { ErrorState, Notice, Skeleton } from '@/ui/Feedback'
 import { Field, Input } from '@/ui/Field'
 import css from './auth.module.css'
 import { AuthLayout, FieldSkeleton } from './AuthLayout'
 import formCss from './form.module.css'
+import { GoogleMark } from './GoogleMark'
+import { googleProblem } from './googleProblem'
 import { PasswordField } from './PasswordField'
 import { setSessionUser } from './session'
 import { useFieldErrors } from './useFieldErrors'
 import { newPasswordProblem } from './validate'
 
-export default function AcceptInvitePage({ token }: { token: string }) {
+export default function AcceptInvitePage({ token, problem }: { token: string; problem: string | null }) {
   const navigate = useNavigate()
   const me = useMe()
   const invite = useQuery({ queryKey: ['public', 'invite', token], queryFn: () => api.auth.getInvite(token), gcTime: 0, staleTime: Infinity })
+  const methods = useSignInMethods()
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const { form, errors, show, clear, fromServer } = useFieldErrors()
@@ -28,6 +31,12 @@ export default function AcceptInvitePage({ token }: { token: string }) {
       void navigate({ to: '/', replace: true })
     },
     onError: (error) => error.code === 'expired' || error.code === 'not_found' || fromServer(error),
+  })
+  const google = useAction(() => api.auth.signInWithGoogle({ invite: token }), {
+    onSuccess: (user) => {
+      setSessionUser(user)
+      void navigate({ to: '/', replace: true })
+    },
   })
   const submit = (e: SubmitEvent) => {
     e.preventDefault()
@@ -50,7 +59,7 @@ export default function AcceptInvitePage({ token }: { token: string }) {
         <ErrorState error={invite.error} onRetry={() => void invite.refetch()} />
       </AuthLayout>
     )
-  if (!invite.data || me.isPending)
+  if (!invite.data || me.isPending || methods.isPending)
     return (
       <AuthLayout title={null} text={<Skeleton width="90%" height="1.3125rem" />}>
         <div role="status">
@@ -64,7 +73,7 @@ export default function AcceptInvitePage({ token }: { token: string }) {
 
   const { email, workspaceName, invitedByName } = invite.data
   // Joining signs in, and that account must not be mistaken for an earlier one.
-  if (me.data && accept.isIdle)
+  if (me.data && accept.isIdle && google.isIdle)
     return (
       <AuthLayout title="You’re already signed in" text={<>This invite to {workspaceName} is for {email}. You’re signed in as {me.data.email}. To accept it, sign out first.</>}>
         <div className={css.actions}>
@@ -79,6 +88,19 @@ export default function AcceptInvitePage({ token }: { token: string }) {
     )
   return (
     <AuthLayout title={`Join ${workspaceName}`} text={`${invitedByName} invited you to build landing pages together in Pageflow.`}>
+      {problem && google.isIdle && accept.isIdle && (
+        <div className={css.problem}>
+          <Notice tone="danger">{googleProblem(problem)}</Notice>
+        </div>
+      )}
+      {methods.data?.google && (
+        <>
+          <Button icon={<GoogleMark />} loading={google.isPending} onClick={() => google.mutate()}>
+            Continue with Google
+          </Button>
+          <p className={css.or}>or</p>
+        </>
+      )}
       <form ref={form} noValidate onSubmit={submit} className={css.form}>
         <Field label="Email" className={formCss.field}>
           {(control) => <Input {...control} name="email" type="email" autoComplete="username" readOnly value={email} className={formCss.readOnly} />}

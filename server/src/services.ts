@@ -64,7 +64,7 @@ export interface Library {
   restore: (actor: Actor, id: Id) => void
   /** Permanent. Also used for what has been in the trash too long, with a null actor. */
   purge: (actor: Actor | null, id: Id) => void
-  /** Best matches first. `text` is trimmed and not empty. */
+  /** Best matches first. Without text, the newest. */
   search: (text: string, limit: number) => (AssetRef & { hint: string })[]
 }
 

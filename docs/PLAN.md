@@ -8,14 +8,14 @@
 |---|---|---|---|
 | 1 | Plan and contract (`shared/`) | | done |
 | 2 | Foundation: config, database, HTTP, WebSocket, sessions, ports, test helpers | 1 | done |
-| A | Auth, members, invites, reset, email | 2 | in progress |
-| B | Forms, public submissions, media | 2 | in progress |
-| C | Templates, projects, revisions, trash, search | 2 | in progress |
-| D | Previews, renderer, page checks, publishing, share links | 2 | in progress |
-| E | AI runtime: queue, streaming, Claude, Codex, sign-in, egress | 2 | in progress |
-| F | HTTP and WebSocket client, web changes for the contract | 2 | in progress |
-| 4 | Build and chat profiles: prompts, tools, confirmations | C, D, E | |
-| 5 | Integration: real client, setup, command line, seeds, Compose, backup, README | all | |
+| A | Auth, members, invites, reset, email | 2 | done |
+| B | Forms, public submissions, media | 2 | done |
+| C | Templates, projects, revisions, trash, search | 2 | done |
+| D | Previews, renderer, page checks, publishing, share links | 2 | done |
+| E | AI runtime: queue, streaming, Claude, Codex, sign-in, egress | 2 | done |
+| F | HTTP and WebSocket client, web changes for the contract | 2 | done |
+| 4 | Build and chat profiles: prompts, tools, confirmations | C, D, E | in progress |
+| 5 | Integration: real client, setup, command line, seeds, Compose, backup, README | all | in progress |
 | 6 | Fresh review of security, correctness and UX; fixes with regression tests | 5 | |
 | 7 | Real Claude build and refinement with the owner's subscription | 6 | |
 
@@ -61,7 +61,7 @@ Tests live next to the code as `*.test.ts`.
 
 ## Done when
 
-- **All:** strict types, lint, tests next to the code, no stubs. `server/src/unbuilt.ts` is gone.
+- **All:** strict types, lint, tests next to the code, no stubs.
 - **A:** One-time owner link; single-use, email-bound, 7-day invites that can be resent and revoked; sign-in that doesn't reveal accounts; reset ends other sessions; removal ends sessions, sockets and runs at once; Google only when configured; emails reach the local inbox or SMTP.
 - **B:** The server validates every answer against the version the visitor saw; outdated versions conflict; uploads are identified by content, re-encoded and bound to their form; submissions never change; drafts conflict when stale.
 - **C:** Versions are immutable; `writeContent` is the only content writer and proves conformance; confirm is idempotent; stale writes conflict; trash empties after 30 days; purge is owner-only.

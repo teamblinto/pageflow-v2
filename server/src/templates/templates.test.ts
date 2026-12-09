@@ -47,7 +47,7 @@ describe('drafts and versions', () => {
     ['inline handlers', html('<p onclick="x()">a</p>'), /onclick/],
     ['a sample that is too long', html(`<p data-pf-text="long">${'x'.repeat(400)}</p>`), /sample content breaks a rule.*limit is 300/],
     ['a sample list that is too short', html('<ul data-pf-list="l" data-pf-min="2"><li data-pf-text="a">x</li></ul>'), /at least 2 items/],
-    ['a sample picture that doesn’t exist', html('<img data-pf-image="pic" src="photo.jpg" alt="">'), /needs an uploaded image/],
+    ['a sample picture that doesn’t exist', html('<img data-pf-image="pic" src="photo.jpg" alt="">'), /isn’t part of the template/],
     ['a sample upload that doesn’t exist', html('<img data-pf-image="pic" src="/media/nope.webp" alt="">'), /needs an uploaded image/],
     ['HTML that can’t be reproduced', html('<pre>\n\na</pre>'), /changes when a browser reads it/],
     ['thousands of nested tags', html('<div>'.repeat(20_000)), /too many tags inside each other/],
