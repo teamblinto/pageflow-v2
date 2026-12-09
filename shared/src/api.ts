@@ -3,6 +3,7 @@ import type {
   AiUsageRow,
   Answers,
   AssetRef,
+  AuthMethods,
   ChangeEvent,
   ClaudeSignIn,
   CodexSignIn,
@@ -16,13 +17,14 @@ import type {
   ModelOption,
   PageContent,
   PageLink,
+  PreviewLink,
+  PreviewSource,
   ProjectDetail,
   ProjectDraftPatch,
   ProjectRevision,
   ProjectSummary,
   ProviderId,
   PublicForm,
-  PublicPage,
   PublishInput,
   SearchResult,
   ShareLink,
@@ -36,20 +38,24 @@ import type {
   ThreadSummary,
   TrashItem,
   User,
-  Visibility,
   Workspace,
 } from './types'
 
 /**
- * The only door between UI and data. The mock and the future HTTP client both
+ * The only door between UI and data. The HTTP client and the test mock both
  * implement it. Every method rejects with `ApiError`.
  */
 export interface ApiClient {
   auth: {
     /** Null when signed out. */
     me: () => Promise<User | null>
+    methods: () => Promise<AuthMethods>
+    /** The one-time link printed by setup. Rejects `expired` when it was used, replaced or is too old. */
+    checkSetupToken: (token: string) => Promise<{ workspaceName: string }>
+    createOwner: (input: { token: string; workspaceName: string; name: string; email: string; password: string }) => Promise<User>
     signIn: (input: { email: string; password: string }) => Promise<User>
-    signInWithGoogle: () => Promise<User>
+    /** Leaves the app for Google and comes back to `next`. Resolves only where no redirect is needed. */
+    signInWithGoogle: (next?: string) => Promise<User>
     signOut: () => Promise<void>
     /** Resolves whether or not the address exists. */
     requestPasswordReset: (email: string) => Promise<void>
@@ -132,7 +138,8 @@ export interface ApiClient {
     list: () => Promise<ProjectSummary[]>
     get: (projectId: Id) => Promise<ProjectDetail>
     create: (input: { prompt: string }) => Promise<ProjectDetail>
-    updateDraft: (projectId: Id, patch: ProjectDraftPatch) => Promise<ProjectDetail>
+    /** Autosave of the setup steps. Rejects `conflict` when `rev` isn't the current `draftRev`. */
+    updateDraft: (input: { projectId: Id; rev: number; patch: ProjectDraftPatch }) => Promise<ProjectDetail>
     /** Idempotent: freezes the brief, pins the template and queues the build. */
     confirmBuild: (projectId: Id) => Promise<ProjectDetail>
     rename: (projectId: Id, name: string) => Promise<ProjectDetail>
@@ -156,8 +163,8 @@ export interface ApiClient {
     createShareLink: (projectId: Id, input: { label: string; days: number }) => Promise<ShareLink>
     revokeShareLink: (projectId: Id, shareLinkId: Id) => Promise<void>
   }
-  publicPages: {
-    get: (input: { slug: string; host: Visibility; share?: string }) => Promise<PublicPage>
+  previews: {
+    create: (source: PreviewSource) => Promise<PreviewLink>
   }
   threads: {
     /** General chats of the signed-in member. */

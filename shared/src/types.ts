@@ -1,5 +1,5 @@
 /**
- * Domain types shared by the web app, the mock API and (later) the server.
+ * Domain types shared by the web app, the server and the mock API.
  * Dates are ISO strings. Ids are opaque strings.
  */
 
@@ -18,6 +18,11 @@ export interface User {
   joinedAt: IsoDate
   lastActiveAt: IsoDate | null
   hasPassword: boolean
+}
+
+/** Which ways of signing in this deployment offers besides email and password. */
+export interface AuthMethods {
+  google: boolean
 }
 
 export interface Invite {
@@ -291,8 +296,8 @@ export interface ProjectSummary {
   updatedAt: IsoDate
   updatedBy: Id
   publication: { state: 'public' | 'private'; slug: string; hasChanges: boolean } | null
-  /** Rendered page for the card, or null before the first build. */
-  thumbnail: { html: string } | null
+  /** What to show on the card, or null before the first build. */
+  thumbnail: { rev: number } | null
 }
 
 export interface ProjectDetail extends Omit<ProjectSummary, 'thumbnail'> {
@@ -300,6 +305,8 @@ export interface ProjectDetail extends Omit<ProjectSummary, 'thumbnail'> {
   templateVersion: TemplateVersion | null
   content: PageContent | null
   rev: number
+  /** Goes up whenever the setup draft is saved. */
+  draftRev: number
   checks: PageCheck[]
   buildThreadId: Id | null
   createdAt: IsoDate
@@ -373,10 +380,22 @@ export interface PublishInput {
   noindex: boolean
 }
 
-export type PublicPage =
-  | { status: 'ok'; title: string; html: string }
-  | { status: 'redirect'; to: string }
-  | { status: 'unavailable' }
+// ── Previews ──────────────────────────────────────────────────────────────
+
+/** A page to show in a frame. Template code only ever runs on the private page host, never in the app. */
+export type PreviewSource =
+  /** A saved revision of a project. */
+  | { kind: 'project'; projectId: Id; rev: number }
+  /** A template version with its sample copy, or with content that isn't saved yet. */
+  | { kind: 'version'; versionId: Id; content?: PageContent }
+  /** A template that isn't published, with its own sample copy. */
+  | { kind: 'files'; files: TemplateFiles }
+
+/** A signed address that works for a few minutes. An open page keeps working after that. */
+export interface PreviewLink {
+  url: string
+  expiresAt: IsoDate
+}
 
 // ── Threads, messages, runs ───────────────────────────────────────────────
 
@@ -545,6 +564,7 @@ export type ApiErrorCode =
   | 'reauth_required'
   | 'ai_unavailable'
   | 'ai_limit'
+  | 'rate_limited'
   | 'network'
 
 export class ApiError extends Error {

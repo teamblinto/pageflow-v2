@@ -1,0 +1,35 @@
+{
+  "name": "@pageflow/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/main.ts",
+    "cli": "tsx --env-file-if-exists=../.env src/cli.ts",
+    "build": "node build.mjs",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.337",
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@pageflow/shared": "workspace:*",
+    "hono": "^4.13.23",
+    "nodemailer": "^10.6.4",
+    "parse5": "^8.1.1",
+    "puppeteer-core": "^26.0.0",
+    "sharp": "^0.35.6",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

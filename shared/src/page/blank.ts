@@ -1,4 +1,4 @@
-import type { TemplateFiles } from '@pageflow/shared'
+import type { TemplateFiles } from '../types'
 
 /** Starting point for a new template: small, valid, and shows each marker once. */
 export const blankTemplate: TemplateFiles = {

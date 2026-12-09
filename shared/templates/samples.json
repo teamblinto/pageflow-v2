@@ -1,0 +1,5 @@
+[
+  { "slug": "clinic", "name": "Practice", "description": "A calm page for clinics, therapists and other appointment-led services.", "category": "Services" },
+  { "slug": "studio", "name": "Workshop", "description": "Large pictures and quiet type for makers, interiors, restaurants and independent studios.", "category": "Studios" },
+  { "slug": "launch", "name": "Launch", "description": "A direct page for software and new products, with features, steps and questions.", "category": "Products" }
+]

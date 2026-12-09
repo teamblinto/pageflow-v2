@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
   // Template scripts run inside published pages, not in the app.
-  { ignores: ['**/dist', '**/node_modules', '**/playwright-report', '**/test-results', 'web/src/api/mock/templates/**/*.js'] },
+  { ignores: ['**/dist', '**/node_modules', '**/playwright-report', '**/test-results', 'shared/templates/**/*.js'] },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
@@ -18,6 +18,14 @@ export default tseslint.config(
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
       // TanStack Router redirects are thrown.
       '@typescript-eslint/only-throw-error': ['error', { allow: [{ from: 'package', package: '@tanstack/router-core', name: 'Redirect' }] }],
+    },
+  },
+  {
+    files: ['server/**/*.ts'],
+    languageOptions: { globals: globals.node },
+    rules: {
+      // Hono types the input of every handler's context as `any`.
+      '@typescript-eslint/no-unsafe-argument': 'off',
     },
   },
   {
