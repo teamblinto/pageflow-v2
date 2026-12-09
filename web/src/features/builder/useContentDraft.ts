@@ -2,7 +2,9 @@ import { ApiError, isList, type ContentIssue, type ListItemValue, type PageConte
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
-import { keys } from '@/api/queries'
+import { keys, storeSaved } from '@/api/queries'
+import { surviveLostAnswer } from '@/lib/lostAnswer'
+import { same } from '@/lib/same'
 import { applyEdits, checkEdits, collisions, describeEdits, hasEdits, mergeEdits, noEdits, withoutSaved, type Edits } from './edits'
 
 /** The page as saved. Before the first write it is the template's own sample. */
@@ -40,6 +42,13 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
   const [error, setError] = useState<string | null>(null)
 
   // The async save reads these; state only drives what is shown.
+  const [update] = useState(() =>
+    surviveLostAnswer({
+      save: (rev, page: { content: PageContent; summary: string }) => api.projects.updateContent({ projectId: id, rev, ...page }),
+      load: () => api.projects.get(id),
+      has: (saved, page) => same(saved.content, page.content),
+    }),
+  )
   const now = useRef({ edits: noEdits, base: null as PageContent | null, paused })
   const running = useRef<Promise<boolean> | null>(null)
   const timer = useRef(0)
@@ -67,26 +76,26 @@ export function useContentDraft(project: ProjectDetail, paused: boolean): Conten
       setIssues(found)
       if (!hasEdits(valid)) return false
       try {
-        const next = await api.projects.updateContent({ projectId: id, rev: latest.rev, content: applyEdits(saved, valid), summary: describeEdits(manifest, valid) })
-        client.setQueryData(keys.project(id), next)
+        const next = await update(latest.rev, { content: applyEdits(saved, valid), summary: describeEdits(manifest, valid) })
+        storeSaved(client, keys.project(id), next)
         setError(null)
         store(withoutSaved(now.current.edits, valid), next.content)
       } catch (e) {
-        if (!(e instanceof ApiError)) throw e
-        if (e.code !== 'conflict') {
-          setError(e.message)
+        if (!(e instanceof ApiError) || e.code !== 'conflict') {
+          setError(e instanceof ApiError ? e.message : 'Something went wrong.')
           return false
         }
         // Someone saved first. Look at their version, then try again on top of it.
-        await client.refetchQueries({ queryKey: keys.project(id) })
+        await client.refetchQueries({ queryKey: keys.project(id), exact: true })
       }
     }
     return !hasEdits(now.current.edits)
-  }, [client, id, store])
+  }, [client, id, store, update])
 
   const flush = useCallback(async (): Promise<boolean> => {
     clearTimeout(timer.current)
-    if (running.current) await running.current
+    // Several may wait for the same save. Only one of them starts the next.
+    while (running.current) await running.current
     if (!hasEdits(now.current.edits)) return true
     setSaving(true)
     const work = save()

@@ -244,7 +244,3 @@
 .waiting > :first-child {
   translate: 0 0.125em;
 }
-.devHint {
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}

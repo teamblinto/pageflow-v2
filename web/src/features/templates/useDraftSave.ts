@@ -2,7 +2,9 @@ import { ApiError, type TemplateDetail, type TemplateFiles } from '@pageflow/sha
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
-import { keys } from '@/api/queries'
+import { keys, storeSaved } from '@/api/queries'
+import { surviveLostAnswer } from '@/lib/lostAnswer'
+import { sameFiles } from './files'
 
 export type SaveStatus = 'saved' | 'waiting' | 'saving' | 'failed' | 'conflict'
 
@@ -11,6 +13,16 @@ export function useDraftSave(template: TemplateDetail, files: TemplateFiles) {
   const { id } = template
   const client = useQueryClient()
   const [saved, setSaved] = useState(files)
+  const [store] = useState(() =>
+    surviveLostAnswer({
+      save: (rev, next: TemplateFiles) => api.templates.saveDraft({ templateId: id, rev, files: next }),
+      load: async () => {
+        const { draft, draftRev } = await api.templates.get(id)
+        return { rev: draftRev, draft }
+      },
+      has: (now, sent) => now.draft !== null && sameFiles(now.draft.files, sent),
+    }),
+  )
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<TemplateFiles | null>(null)
   const [conflict, setConflict] = useState(false)
@@ -24,19 +36,20 @@ export function useDraftSave(template: TemplateDetail, files: TemplateFiles) {
 
   /** Resolves true once the newest text is stored. */
   const flush = useCallback(async (): Promise<boolean> => {
-    await request.current
+    // Several may wait for the same save. Only one of them starts the next.
+    while (request.current) await request.current
     const next = latest.current
     if (stored.current.conflict) return false
     if (next === stored.current.files) return true
     setSaving(true)
-    const run = api.templates.saveDraft({ templateId: id, rev: stored.current.rev, files: next }).then(
+    const run = store(stored.current.rev, next).then(
       (detail) => {
         stored.current = { files: next, rev: detail.draftRev, conflict: false }
         setRev(detail.draftRev)
         setSaved(next)
         setFailed(null)
         // Opening the editor again must start from this text.
-        client.setQueryData(keys.template(id), detail)
+        storeSaved(client, keys.template(id), detail)
         return true
       },
       (error: unknown) => {
@@ -46,12 +59,12 @@ export function useDraftSave(template: TemplateDetail, files: TemplateFiles) {
         return false
       },
     )
-    request.current = run
-    const ok = await run
-    if (request.current === run) request.current = null
-    setSaving(false)
-    return ok
-  }, [client, id])
+    request.current = run.finally(() => {
+      request.current = null
+      setSaving(false)
+    })
+    return request.current
+  }, [client, id, store])
 
   /** Ends a conflict by saving this text over the other one. */
   const keepMine = async () => {

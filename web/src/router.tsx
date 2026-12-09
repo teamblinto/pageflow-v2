@@ -1,14 +1,13 @@
 import type { SetupStep } from '@pageflow/shared'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type ErrorComponentProps } from '@tanstack/react-router'
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import { useLiveUpdates } from './api/queries'
 import { AppShell, RequireUser } from './app/AppShell'
 import { CommandMenuProvider } from './app/CommandMenu'
 import { NotFound } from './app/NotFound'
+import { safeNext } from './features/auth/next'
 import { Button } from './ui/Button'
 import { EmptyState, Spinner } from './ui/Feedback'
-
-const DevTools = import.meta.env.DEV ? lazy(() => import('./app/DevTools')) : null
 
 /**
  * Routes turn URL parts into props. Screens in `features/` never read route ids,
@@ -23,11 +22,6 @@ function Root() {
   return (
     <CommandMenuProvider>
       <Outlet />
-      {DevTools && (
-        <Suspense>
-          <DevTools />
-        </Suspense>
-      )}
     </CommandMenuProvider>
   )
 }
@@ -51,32 +45,22 @@ const SignIn = lazy(() => import('./features/auth/SignInPage'))
 const signIn = createRoute({
   getParentRoute: () => root,
   path: '/sign-in',
-  // Only paths inside the app: `//host` and `/\host` would leave it.
-  validateSearch: (s: Record<string, unknown>): { next?: string } => {
-    const next = text(s['next'])
-    return next && /^\/(?![/\\])/.test(next) ? { next } : {}
+  validateSearch: (s: Record<string, unknown>): { next?: string; error?: string } => {
+    const next = safeNext(text(s['next']))
+    const error = text(s['error'])
+    return { ...(next ? { next } : {}), ...(error ? { error } : {}) }
   },
-  component: () => <SignIn next={signIn.useSearch().next ?? '/'} />,
+  component: () => { const { next, error } = signIn.useSearch(); return <SignIn next={next ?? '/'} problem={error ?? null} /> },
 })
 const forgotPassword = createRoute({ getParentRoute: () => root, path: '/forgot-password', component: lazyRouteComponent(() => import('./features/auth/ForgotPasswordPage')) })
 const ResetPassword = lazy(() => import('./features/auth/ResetPasswordPage'))
 const resetPassword = createRoute({ getParentRoute: () => root, path: '/reset-password/$token', component: () => <ResetPassword token={resetPassword.useParams().token} /> })
 const AcceptInvite = lazy(() => import('./features/auth/AcceptInvitePage'))
 const invite = createRoute({ getParentRoute: () => root, path: '/invite/$token', component: () => <AcceptInvite token={invite.useParams().token} /> })
+const OwnerSetup = lazy(() => import('./features/auth/OwnerSetupPage'))
+const ownerSetup = createRoute({ getParentRoute: () => root, path: '/setup/$token', component: () => <OwnerSetup token={ownerSetup.useParams().token} /> })
 const PublicForm = lazy(() => import('./features/forms/PublicFormPage'))
 const publicForm = createRoute({ getParentRoute: () => root, path: '/f/$publicId', component: () => <PublicForm publicId={publicForm.useParams().publicId} /> })
-// The real pages live on their own hosts. Here each host is a path.
-const PublishedPage = lazy(() => import('./features/publishing/PublishedPage'))
-const publicPage = createRoute({ getParentRoute: () => root, path: '/p/$slug', component: () => <PublishedPage slug={publicPage.useParams().slug} host="public" share={undefined} /> })
-const privatePage = createRoute({
-  getParentRoute: () => root,
-  path: '/private/$slug',
-  validateSearch: (s: Record<string, unknown>): { share?: string } => {
-    const share = text(s['share'])
-    return share ? { share } : {}
-  },
-  component: () => <PublishedPage slug={privatePage.useParams().slug} host="private" share={privatePage.useSearch().share} />,
-})
 
 // ── Signed in ─────────────────────────────────────────────────────────────
 const member = createRoute({ getParentRoute: () => root, id: 'member', component: () => <RequireUser><Outlet /></RequireUser> })
@@ -135,9 +119,8 @@ export const router = createRouter({
     forgotPassword,
     resetPassword,
     invite,
+    ownerSetup,
     publicForm,
-    publicPage,
-    privatePage,
     member.addChildren([
       setup,
       builder,
@@ -145,6 +128,8 @@ export const router = createRouter({
       shell.addChildren([home, forms, formEditor, responses, response, templates, template, chat, chatThread, settings.addChildren([settingsIndex, profile, members, ai, workspace])]),
     ]),
   ]),
+  // Only what a route has checked reaches its screen. Otherwise a value that `validateSearch` drops comes back unchecked.
+  search: { strict: true },
   defaultPreload: 'intent',
   defaultPendingComponent: Pending,
   defaultErrorComponent: Broken,

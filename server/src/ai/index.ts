@@ -1,4 +1,7 @@
 import type { Services } from '../services'
-import { unbuilt } from '../unbuilt'
+import { createRuntime } from './runtime'
 
-export const createAi = (_s: Services): Pick<Services, 'ai' | 'threads'> => ({ ai: unbuilt('ai'), threads: unbuilt('threads') })
+export function createAi(s: Services): Pick<Services, 'ai' | 'threads'> {
+  const { ai, threads } = createRuntime(s)
+  return { ai, threads }
+}

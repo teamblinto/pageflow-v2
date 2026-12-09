@@ -14,9 +14,65 @@
   /* Pages choose their own colours; the app theme must not leak in. */
   color-scheme: light;
 }
-.preview iframe[data-shown='false'] {
+.preview iframe[data-shown='false'],
+.thumbnail iframe[data-shown='false'] {
   opacity: 0;
   pointer-events: none;
+}
+/* The stage around a page may be scaled down. Words about the page aren't. */
+.loading,
+.problem {
+  zoom: calc(1 / var(--scale, 1));
+}
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: var(--text-xl);
+}
+.loading > * {
+  opacity: 0;
+  /* Most pages are there before a spinner would help. */
+  animation: appear var(--slow) 400ms forwards;
+}
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
+.problem {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--s4);
+  padding: var(--s4);
+  background: var(--surface);
+  color: var(--ink-2);
+  text-align: center;
+}
+.problem strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+/* The last version stays visible and usable. */
+.problem[data-over='true'] {
+  inset: auto var(--s4) var(--s4);
+  grid-auto-flow: column;
+  justify-self: center;
+  width: fit-content;
+  max-width: calc(100% - var(--s4) * 2);
+  margin-inline: auto;
+  align-items: center;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  text-align: start;
 }
 .thumbnail {
   position: relative;
@@ -35,4 +91,9 @@
   transform: scale(var(--scale, 0.25));
   color-scheme: light;
   pointer-events: none;
+}
+.missing {
+  padding: var(--s5);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
 }

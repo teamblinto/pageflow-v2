@@ -109,14 +109,79 @@ test('another account in a second tab never sees the last person’s chats', asy
   for (const href of hrefs) await expect(page.locator(`a[href="${href}"]`)).toHaveCount(0)
 })
 
-test('a private page disappears when the member signs out elsewhere', async ({ page, context }) => {
-  await open(page, '/private/harbour-and-oak')
-  await expect(preview(page).getByRole('heading', { level: 1 })).toBeVisible()
+test('signing out elsewhere asks to sign in, and goes back to the same screen', async ({ page, context }) => {
+  await open(page, '/forms/form_brief/responses')
+  await expect(page.getByText('Brightwell Solar').first()).toBeVisible()
   const other = await context.newPage()
   await other.goto('/')
   await other.getByRole('button', { name: /Maya/ }).click()
   await other.getByText('Sign out').click()
-  await expect(page.getByRole('heading', { name: 'This page isn’t available' })).toBeVisible()
+  await expect(page).toHaveURL(/\/sign-in\?next=/)
+  await page.getByLabel('Email').fill('maya@fieldnote.example')
+  await page.getByLabel('Password', { exact: true }).fill('pageflow')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(/\/forms\/form_brief\/responses$/)
+})
+
+test('signing in never leads to another site, and opens private pages on the server', async ({ page }) => {
+  await open(page, '/sign-in?next=//evil.example')
+  await expect(page.getByRole('textbox', { name: 'Describe the page' })).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/')
+  await page.route('**/open/harbour-and-oak', (route) => route.fulfill({ body: 'From the server' }))
+  await page.goto('/sign-in?next=/open/harbour-and-oak')
+  await expect(page.getByText('From the server')).toBeVisible()
+})
+
+test('a setup link creates the owner', async ({ page }) => {
+  await page.goto('/setup/owner-setup')
+  const workspace = page.getByLabel('Workspace name')
+  await expect(workspace).toHaveValue('Fieldnote Studio')
+  await workspace.fill('New Studio')
+  await page.getByRole('button', { name: 'Create workspace' }).click()
+  await expect(page.getByLabel('Your name')).toBeFocused()
+  await page.getByLabel('Your name').fill('Ada Park')
+  await page.getByLabel('Email').fill('ada@example.com')
+  await page.getByLabel('Password', { exact: true }).fill('long enough')
+  await page.getByRole('button', { name: 'Create workspace' }).click()
+  await expect(page.getByRole('button', { name: /Ada Park/ })).toBeVisible()
+  await expect(page.getByText('New Studio').first()).toBeVisible()
+  await page.goto('/setup/owner-setup')
+  await expect(page.getByRole('heading', { name: 'This setup link no longer works' })).toBeVisible()
+})
+
+test('two people can fill in one brief', async ({ page, context }) => {
+  await open(page, '/projects/prj_wren/setup?step=template')
+  await page.getByRole('radio', { name: /Practice/ }).check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  const other = await context.newPage()
+  await other.goto('/projects/prj_wren/setup?step=review')
+  const field = (p: Page, n: number) => p.getByRole('textbox').nth(n)
+  await expect(field(other, 4)).toBeVisible()
+  await Promise.all([field(page, 3).fill('Typed by the first'), field(other, 4).fill('Typed by the second')])
+  for (const p of [page, other]) {
+    await expect(field(p, 3)).toHaveValue('Typed by the first')
+    await expect(field(p, 4)).toHaveValue('Typed by the second')
+    await expect(p.getByText('Saved', { exact: true })).toBeVisible()
+  }
+})
+
+test('typing updates the page without losing its place', async ({ page }) => {
+  await content(page, '/projects/prj_harbour')
+  const heading = preview(page).getByRole('heading', { level: 1 })
+  await expect(heading).toHaveText('Kitchens built once')
+  const title = page.getByRole('textbox', { name: 'Title' }).first()
+  await page.locator('summary').evaluateAll((all) => all.forEach((s) => ((s.parentElement as HTMLDetailsElement).open = true)))
+  const hero = page.getByRole('textbox').and(page.locator('textarea, input')).filter({ visible: true })
+  const index = await hero.evaluateAll((all) => all.findIndex((el) => (el as HTMLInputElement).value === 'Kitchens built once'))
+  await expect(title).toBeVisible()
+  await hero.nth(index).fill('Kitchens for life')
+  await expect(heading).toHaveText('Kitchens for life')
+  // Saving what is already on screen doesn't load the page again.
+  const shown = () => page.locator('iframe[data-shown="true"]').getAttribute('data-frame')
+  const before = await shown()
+  await allSaved(page)
+  await page.waitForTimeout(800)
+  expect(await shown()).toBe(before)
 })
 
 test('Back returns to the previous setup step', async ({ page }) => {

@@ -1,3 +1,4 @@
+import type { PreviewSource } from '@pageflow/shared'
 import { Monitor, Smartphone } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { cx } from '@/lib/cx'
@@ -9,7 +10,7 @@ export type PreviewSize = 'desktop' | 'mobile'
 const WIDTH: Record<PreviewSize, number> = { desktop: 1280, mobile: 390 }
 
 /** A real desktop or phone width, scaled to the space there is. */
-export function SizedPreview({ html, title, size, className }: { html: string; title: string; size: PreviewSize; className?: string }) {
+export function SizedPreview({ source, title, size, className }: { source: PreviewSource; title: string; size: PreviewSize; className?: string }) {
   const stage = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = stage.current
@@ -21,7 +22,7 @@ export function SizedPreview({ html, title, size, className }: { html: string; t
   return (
     <div ref={stage} className={cx(css.stage, css[size], className)}>
       <div className={css.sheet}>
-        <PagePreview html={html} title={title} onLink={(href) => window.open(href, '_blank', 'noopener,noreferrer')} />
+        <PagePreview source={source} title={title} onLink={(href) => window.open(href, '_blank', 'noopener,noreferrer')} />
       </div>
     </div>
   )

@@ -33,7 +33,7 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
   return (
     <li className={css.card} aria-busy={remove.isPending || undefined}>
       <div className={css.picture}>
-        {thumbnail ? <PageThumbnail html={thumbnail.html} /> : <p className={css.placeholder}>{status === 'draft' ? NEXT[project.step] : status === 'building' ? 'Writing the first version' : 'The first version isn’t finished'}</p>}
+        {thumbnail ? <PageThumbnail source={{ kind: 'project', projectId: id, rev: thumbnail.rev }} /> : <p className={css.placeholder}>{status === 'draft' ? NEXT[project.step] : status === 'building' ? 'Writing the first version' : 'The first version isn’t finished'}</p>}
       </div>
       <div className={css.cardHead}>
         <h3>

@@ -60,12 +60,8 @@ test('prompt → form response → template → review → build → refine → 
     const address = await panel.getByRole('textbox', { name: 'Address' }).inputValue()
     await panel.getByRole('button', { name: 'Publish', exact: true }).click()
     await expect(panel.getByText(`preview.example.com/${address}`)).toBeVisible()
-
-    // The page itself, as a visitor sees it. The mock keeps its data in this browser, so sign out instead of using another.
-    await page.evaluate(() => localStorage.removeItem('pf-mock-session'))
-    await page.goto(`/p/${address}`)
-    await expect(preview.getByRole('heading', { level: 1 })).toHaveText('Lower bills from day one')
-    await expect(page).toHaveTitle(/Brightwell Solar/)
+    // The server shows the page itself, on its own host.
+    await expect(panel.getByRole('link', { name: /open page/i })).toHaveAttribute('href', `https://preview.example.com/${address}`)
   })
 
   expect(problems).toEqual([])

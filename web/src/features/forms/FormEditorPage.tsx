@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { api } from '@/api'
-import { keys, useAction, useForm } from '@/api/queries'
+import { keys, storeSaved, useAction, useForm } from '@/api/queries'
 import { Button } from '@/ui/Button'
 import { ErrorState, Loaded, Skeleton } from '@/ui/Feedback'
 import { Field, Input, Textarea } from '@/ui/Field'
@@ -70,7 +70,7 @@ function Editor({ form }: { form: FormDetail }) {
     },
     {
       onSuccess: (saved) => {
-        client.setQueryData(keys.form(form.id), saved)
+        storeSaved(client, keys.form(form.id), saved)
         setChecked(false)
         // The publish button is about to disappear.
         previewButton.current?.focus({ preventScroll: true })

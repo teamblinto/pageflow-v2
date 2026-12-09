@@ -17,7 +17,7 @@ import { newPasswordProblem } from './validate'
 export default function AcceptInvitePage({ token }: { token: string }) {
   const navigate = useNavigate()
   const me = useMe()
-  const invite = useQuery({ queryKey: ['invite', token], queryFn: () => api.auth.getInvite(token), gcTime: 0, staleTime: Infinity })
+  const invite = useQuery({ queryKey: ['public', 'invite', token], queryFn: () => api.auth.getInvite(token), gcTime: 0, staleTime: Infinity })
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const { form, errors, show, clear, fromServer } = useFieldErrors()

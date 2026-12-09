@@ -71,15 +71,12 @@ export interface ProjectRow extends Deletable {
   templateVersionId: Id | null
   content: PageContent | null
   rev: number
+  draftRev: number
   checks: PageCheck[]
   buildThreadId: Id | null
   createdAt: string
   updatedAt: string
   updatedBy: Id
-}
-export interface PublicationRow extends Publication {
-  title: string
-  html: string
 }
 export interface ShareLinkRow extends ShareLink {
   token: string
@@ -109,6 +106,7 @@ export interface Db {
   schema: number
   users: UserRow[]
   invites: InviteRow[]
+  setupTokens: string[]
   resets: { token: string; email: string; expiresAt: string }[]
   workspace: Workspace
   connections: AiConnection[]
@@ -120,7 +118,7 @@ export interface Db {
   templateVersions: TemplateVersion[]
   projects: ProjectRow[]
   revisions: ProjectRevision[]
-  publications: PublicationRow[]
+  publications: Publication[]
   pageLinks: PageLinkRow[]
   threads: ThreadRow[]
   messages: Message[]
@@ -128,4 +126,4 @@ export interface Db {
 }
 
 /** Bump to discard stored mock data after a shape change. */
-export const SCHEMA = 3
+export const SCHEMA = 4

@@ -1,9 +1,11 @@
-import type { FormDetail } from '@pageflow/shared'
+import type { FormDetail, FormSchema } from '@pageflow/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '@/api'
-import { keys } from '@/api/queries'
+import { keys, storeSaved } from '@/api/queries'
+import { surviveLostAnswer } from '@/lib/lostAnswer'
+import { same } from '@/lib/same'
 import { useToast } from '@/ui/Toast'
 import { DraftStore } from './draftStore'
 
@@ -15,15 +17,20 @@ export function useDraft(form: FormDetail) {
   const client = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
-  const [store] = useState(
-    () =>
-      drafts.get(id) ??
-      new DraftStore(form, async (input) => {
-        const saved = await api.forms.saveDraft({ formId: id, ...input })
-        client.setQueryData(keys.form(id), saved)
-        return saved
-      }),
-  )
+  const [store] = useState(() => {
+    const open = drafts.get(id)
+    if (open) return open
+    const save = surviveLostAnswer({
+      save: (rev, draft: FormSchema) => api.forms.saveDraft({ formId: id, rev, draft }),
+      load: () => api.forms.get(id),
+      has: (now, draft) => same(now.draft, draft),
+    })
+    return new DraftStore(form, async ({ rev, draft }) => {
+      const saved = await save(rev, draft)
+      storeSaved(client, keys.form(id), saved)
+      return saved
+    })
+  })
   /** Saves at once. If that fails after leaving, the edits wait here and the toast leads back. */
   const settle = useCallback(async () => {
     drafts.set(id, store)

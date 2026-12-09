@@ -1,6 +1,6 @@
 import type { User } from '@pageflow/shared'
 import { Link, Outlet, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
-import { ChevronsUpDown, FileText, FlaskConical, Home, LayoutTemplate, LogOut, Menu as MenuIcon, MessageSquare, Search, Settings, X } from 'lucide-react'
+import { ChevronsUpDown, FileText, Home, LayoutTemplate, LogOut, Menu as MenuIcon, MessageSquare, Search, Settings, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import { queryClient, useAction, useMe, useWorkspace } from '@/api/queries'
@@ -10,7 +10,6 @@ import { Dialog } from '@/ui/Dialog'
 import { Avatar, ErrorState, Kbd, Spinner } from '@/ui/Feedback'
 import { Menu } from '@/ui/Popover'
 import { useCommandMenu } from './CommandMenu'
-import { openDevTools } from './devToolsStore'
 import { Logo } from './Logo'
 import css from './shell.module.css'
 
@@ -81,7 +80,6 @@ function Sidebar({ as: Wrapper = 'div', onNavigate }: { as?: 'div' | 'header'; o
           )}
           items={[
             { label: 'Settings', icon: <Settings size={16} aria-hidden />, onSelect: () => { onNavigate?.(); void navigate({ to: '/settings/profile' }) } },
-            ...(import.meta.env.DEV ? [{ label: 'Review tools', hint: 'Development only', icon: <FlaskConical size={16} aria-hidden />, onSelect: openDevTools }] : []),
             'separator' as const,
             { label: 'Sign out', icon: <LogOut size={16} aria-hidden />, onSelect: () => signOut.mutate() },
           ]}

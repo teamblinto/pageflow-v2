@@ -1,9 +1,8 @@
-import { conformsToTemplate, fillTemplate, readTemplate, validateContent, validateTemplate, type ThreadDetail } from '@pageflow/shared'
+import { blankTemplate, conformsToTemplate, fillTemplate, readTemplate, validateContent, validateTemplate, type ThreadDetail } from '@pageflow/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from '@/api'
 import { planEdit } from './aiEdit'
 import { sampleTemplates } from './templates'
-import { blankTemplate } from './templates/blank'
 
 const signIn = (who = 'maya') => api.auth.signIn({ email: `${who}@fieldnote.example`, password: 'pageflow' })
 const settled = async (threadId: string): Promise<ThreadDetail> => {
@@ -46,6 +45,13 @@ describe('people working at the same time', () => {
     expect((await api.templates.get(id)).draft?.files['script.js']).toBe('// one')
     expect((await api.templates.saveDraft({ templateId: id, rev: first.draftRev, files: blankTemplate })).draftRev).toBe(first.draftRev + 1)
   })
+  it('refuses setup changes based on an older draft', async () => {
+    await signIn()
+    const { id, draftRev } = await api.projects.create({ prompt: '' })
+    await api.projects.updateDraft({ projectId: id, rev: draftRev, patch: { name: 'One' } })
+    await expect(api.projects.updateDraft({ projectId: id, rev: draftRev, patch: { name: 'Two' } })).rejects.toMatchObject({ code: 'conflict' })
+    expect(await api.projects.get(id)).toMatchObject({ name: 'One', draftRev: draftRev + 1 })
+  })
 })
 
 describe('AI requests', () => {
@@ -74,9 +80,9 @@ describe('project flow', () => {
   it('builds, refines without touching template code, publishes and restores', async () => {
     await signIn()
     const draft = await api.projects.create({ prompt: 'Build it' })
-    await api.projects.updateDraft(draft.id, { submissionId: 'sub_brightwell' })
+    const named = await api.projects.updateDraft({ projectId: draft.id, rev: draft.draftRev, patch: { submissionId: 'sub_brightwell' } })
     const [template] = await api.templates.list()
-    const ready = await api.projects.updateDraft(draft.id, { templateVersionId: template!.latest!.id })
+    const ready = await api.projects.updateDraft({ projectId: draft.id, rev: named.draftRev, patch: { templateVersionId: template!.latest!.id } })
     expect(ready.name).toBe('Brightwell Solar')
     const building = await api.projects.confirmBuild(draft.id)
     expect((await api.projects.confirmBuild(draft.id)).buildThreadId).toBe(building.buildThreadId)
@@ -112,12 +118,19 @@ describe('project flow', () => {
 })
 
 describe('access', () => {
-  it('hides private pages from visitors, and shows them with a share link', async () => {
-    const get = (share?: string) => api.publicPages.get({ slug: 'harbour-and-oak', host: 'private', share })
-    expect((await get()).status).toBe('unavailable')
-    expect((await get('old-harbour')).status).toBe('unavailable')
-    expect((await get('review-harbour')).status).toBe('ok')
-    expect((await api.publicPages.get({ slug: 'harbour-and-oak', host: 'public' })).status).toBe('unavailable')
+  it('lets a setup link create the owner once', async () => {
+    const input = { token: 'owner-setup', workspaceName: 'New Studio', name: 'Ada', email: 'ada@example.com', password: 'long enough' }
+    expect(await api.auth.createOwner(input)).toMatchObject({ role: 'owner', email: 'ada@example.com' })
+    expect((await api.workspace.get()).name).toBe('New Studio')
+    await expect(api.auth.checkSetupToken('owner-setup')).rejects.toMatchObject({ code: 'expired' })
+    await expect(api.auth.createOwner(input)).rejects.toMatchObject({ code: 'expired' })
+  })
+  it('shows previews to members only', async () => {
+    await expect(api.previews.create({ kind: 'files', files: blankTemplate })).rejects.toMatchObject({ code: 'unauthenticated' })
+    await signIn()
+    const { url } = await api.previews.create({ kind: 'project', projectId: 'prj_harbour', rev: 2 })
+    expect(await (await fetch(url)).text()).toContain('Kitchens built once')
+    await expect(api.previews.create({ kind: 'project', projectId: 'prj_harbour', rev: 9 })).rejects.toMatchObject({ code: 'not_found' })
   })
   it('keeps owner actions and chats away from members', async () => {
     await signIn('theo')

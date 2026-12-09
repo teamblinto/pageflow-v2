@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
-import { keys, useAction, useProject } from '@/api/queries'
+import { keys, storeSaved, useAction, useProject } from '@/api/queries'
 import { AiNotice, useAiProblem } from '@/chat/aiProblem'
 import { useTitle } from '@/lib/useTitle'
 import { Button, LinkButton } from '@/ui/Button'
@@ -63,7 +63,7 @@ function Setup({ project, step }: { project: ProjectDetail; step: SetupStep }) {
     review: null,
   }
   // The new status sends this screen to the builder.
-  const build = useAction(() => api.projects.confirmBuild(project.id), { onSuccess: (next) => client.setQueryData(keys.project(project.id), next) })
+  const build = useAction(() => api.projects.confirmBuild(project.id), { onSuccess: (next) => storeSaved(client, keys.project(project.id), next) })
 
   const go = (to: number) => {
     const blockedAt = STEPS.findIndex((s, i) => i < to && missing[s.key])

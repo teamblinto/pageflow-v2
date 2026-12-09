@@ -1,8 +1,8 @@
 import type { ApiError, Run, ThreadDetail, User } from '@pageflow/shared'
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { api } from '@/api'
 import { useToast } from '@/ui/Toast'
-import { api } from './index'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -32,7 +32,6 @@ export const keys = {
   submission: (id: string) => ['submissions', 'detail', id],
   templates: ['templates', 'list'],
   template: (id: string) => ['templates', 'detail', id],
-  templateVersion: (id: string) => ['templates', 'version', id],
   projects: ['projects', 'list'],
   project: (id: string) => ['projects', 'detail', id],
   revisions: (id: string) => ['projects', 'revisions', id],
@@ -43,30 +42,52 @@ export const keys = {
   search: (text: string) => ['search', text],
 } as const
 
-/** One person's data never outlives their session, also when the account changes in another tab. */
+/**
+ * One person's data never outlives their session, also when the account changes in another tab.
+ * Keys that start with `public` hold what anyone may know, such as what an invite link is for.
+ */
 let account: string | null | undefined
 const isSession = (query: { queryHash: string }) => query.queryHash === JSON.stringify(keys.me)
 queryClient.getQueryCache().subscribe(({ type, query }) => {
   if (type !== 'updated' || !isSession(query) || query.state.data === undefined) return
   const before = account
   account = (query.state.data as User | null)?.id ?? null
-  if (before !== undefined && before !== account) void queryClient.resetQueries({ predicate: (q) => !isSession(q) })
+  if (before !== undefined && before !== account) void queryClient.resetQueries({ predicate: (q) => !isSession(q) && q.queryKey[0] !== 'public' })
 })
+
+/**
+ * Shows what a save returned. A refetch that started before would bring back older data, so it starts
+ * again. An answer that arrives late doesn't replace what is newer.
+ */
+export function storeSaved<T extends { rev?: number; draftRev?: number }>(client: QueryClient, queryKey: readonly string[], saved: T): void {
+  const state = client.getQueryState<T>(queryKey)
+  const known = state?.data
+  const fetching = state?.fetchStatus === 'fetching'
+  if (fetching) void client.cancelQueries({ queryKey, exact: true })
+  if (!known || ((saved.rev ?? 0) >= (known.rev ?? 0) && (saved.draftRev ?? 0) >= (known.draftRev ?? 0))) client.setQueryData(queryKey, saved)
+  if (fetching) void client.invalidateQueries({ queryKey, exact: true })
+}
 
 /** Mounted once. Refetches visible data when something changes anywhere. */
 export function useLiveUpdates(): void {
   const client = useQueryClient()
-  useEffect(
-    () =>
-      api.subscribe(({ topic }) => {
-        void client.invalidateQueries({ queryKey: [topic] })
-        void client.invalidateQueries({ queryKey: ['search'] })
-      }),
-    [client],
-  )
+  useEffect(() => {
+    // Several at once, for example after a reconnect, cause one round of requests.
+    const changed = new Set<unknown>()
+    return api.subscribe(({ topic }) => {
+      if (changed.size === 0)
+        queueMicrotask(() => {
+          const topics = new Set(changed).add('search')
+          changed.clear()
+          void client.invalidateQueries({ predicate: (q) => topics.has(q.queryKey[0]) })
+        })
+      changed.add(topic)
+    })
+  }, [client])
 }
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: api.auth.me })
+export const useSignInMethods = () => useQuery({ queryKey: ['public', 'methods'], queryFn: api.auth.methods, staleTime: Infinity })
 export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: api.members.list })
 export const useInvites = () => useQuery({ queryKey: keys.invites, queryFn: api.members.invites })
 export const useWorkspace = () => useQuery({ queryKey: keys.workspace, queryFn: api.workspace.get })

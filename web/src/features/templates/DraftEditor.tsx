@@ -4,7 +4,7 @@ import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { Ellipsis, Undo2 } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { api } from '@/api'
-import { keys, useAction } from '@/api/queries'
+import { keys, storeSaved, useAction } from '@/api/queries'
 import { Button, IconButton } from '@/ui/Button'
 import { Dialog, useConfirm } from '@/ui/Dialog'
 import { Notice } from '@/ui/Feedback'
@@ -48,7 +48,7 @@ export function DraftEditor({ template, base, initial, onReplaced }: DraftEditor
   }, [behind, onReplaced, template])
   const load = useAction(() => api.templates.get(template.id), {
     onSuccess: (next) => {
-      client.setQueryData(keys.template(next.id), next)
+      storeSaved(client, keys.template(next.id), next)
       onReplaced(next)
     },
   })
@@ -68,7 +68,7 @@ export function DraftEditor({ template, base, initial, onReplaced }: DraftEditor
     {
       success: 'Draft discarded',
       onSuccess: (next) => {
-        client.setQueryData(keys.template(next.id), next)
+        storeSaved(client, keys.template(next.id), next)
         onReplaced(next)
       },
     },

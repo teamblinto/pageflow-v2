@@ -28,6 +28,9 @@
 .form > :last-child {
   margin-top: var(--s2);
 }
+.problem {
+  margin-bottom: var(--s5);
+}
 .or {
   display: flex;
   align-items: center;

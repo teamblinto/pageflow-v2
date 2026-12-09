@@ -1,9 +1,8 @@
 import {
   ApiError,
+  checkPage,
   conformsToTemplate,
   fillTemplate,
-  renderPage,
-  slotText,
   validateContent,
   type FormDetail,
   type FormSummary,
@@ -20,7 +19,6 @@ import {
   type ThreadDetail,
   type ThreadSummary,
 } from '@pageflow/shared'
-import { checkPage } from './compose'
 import type { Db, Deletable, FormRow, PageLinkRow, ProjectRow, SubmissionRow, TemplateRow, ThreadRow, UserRow } from './db'
 
 /** Rules and row → view mapping. HTTP-style methods and AI tools both call these. */
@@ -134,7 +132,7 @@ export function projectSummary(db: Db, row: ProjectRow): ProjectSummary {
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
     publication: publicationState(db, row),
-    thumbnail: version && row.content ? { html: renderPage(version.files, row.content) } : null,
+    thumbnail: version && row.content ? { rev: row.rev } : null,
   }
 }
 export function projectDetail(db: Db, row: ProjectRow): ProjectDetail {
@@ -145,6 +143,7 @@ export function projectDetail(db: Db, row: ProjectRow): ProjectDetail {
     templateVersion: versionFor(db, row),
     content: row.content,
     rev: row.rev,
+    draftRev: row.draftRev,
     checks: row.checks,
     buildThreadId: row.buildThreadId,
     createdAt: row.createdAt,
@@ -193,13 +192,10 @@ export function writeContent(
 // ── Publishing ────────────────────────────────────────────────────────────
 
 export const PAGE_HOSTS = { public: 'preview.example.com', private: 'pf.example.com' } as const
-const PATHS = { public: '/p', private: '/private' } as const
 const RESERVED = new Set(['admin', 'api', 'app', 'assets', 'f', 'healthz', 'invite', 'login', 'media', 'p', 'private', 'settings', 'sign-in', 'static'])
 
 export const slugify = (text: string) =>
   text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60)
-
-export const pagePath = (visibility: PageLinkRow['visibility'], slug: string) => `${PATHS[visibility]}/${slug}`
 
 export function slugProblem(db: Db, projectId: Id, slug: string): string | null {
   if (!slug) return 'Enter a link.'
@@ -223,7 +219,6 @@ function requireLink(db: Db, projectId: Id): PageLinkRow {
 export function linkView(db: Db, projectId: Id): PageLink | null {
   const link = db.pageLinks.find((l) => l.projectId === projectId)
   if (!link) return null
-  const strip = ({ html: _html, title: _title, ...rest }: Db['publications'][number]) => rest
   const publications = db.publications.filter((p) => p.projectId === projectId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const live = publications.find((p) => p.live)
   return {
@@ -231,11 +226,11 @@ export function linkView(db: Db, projectId: Id): PageLink | null {
     slug: link.slug,
     visibility: link.visibility,
     noindex: link.noindex,
-    live: live ? strip(live) : null,
-    publications: publications.map(strip),
+    live: live ?? null,
+    publications,
     shareLinks: link.shareLinks.map(({ token: _token, ...rest }) => rest).reverse(),
     displayUrl: `${PAGE_HOSTS[link.visibility]}/${link.slug}`,
-    url: `${location.origin}${pagePath(link.visibility, link.slug)}`,
+    url: `https://${PAGE_HOSTS[link.visibility]}/${link.slug}`,
     hasChanges: live ? live.rev !== getProject(db, projectId).rev : false,
   }
 }
@@ -267,8 +262,6 @@ export function publish(db: Db, projectId: Id, input: PublishInput, userId: Id):
     createdAt: nowIso(),
     createdBy: userId,
     live: true,
-    title: slotText(project.content.slots['meta.title']) || project.name,
-    html: renderPage(version.files, project.content),
   })
   const revision = db.revisions.find((r) => r.projectId === projectId && r.rev === project.rev)
   if (revision) revision.published = true
@@ -290,7 +283,7 @@ export function addShareLink(db: Db, projectId: Id, input: { label: string; days
   }
   link.shareLinks.push(row)
   const { token, ...view } = row
-  return { ...view, url: `${location.origin}${pagePath('private', link.slug)}?share=${token}` }
+  return { ...view, url: `https://${PAGE_HOSTS.private}/${link.slug}?share=${token}` }
 }
 
 // ── Deleting ──────────────────────────────────────────────────────────────

@@ -1,20 +1,11 @@
 import type { TemplateFiles, TemplateIssue } from '@pageflow/shared'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import { api } from '@/api'
-
-export function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms)
-    return () => clearTimeout(timer)
-  }, [value, ms])
-  return settled
-}
+import { useSettled } from '@/lib/useSettled'
 
 /** Problems in these files. Earlier results stay on screen until new ones arrive. */
 export function useTemplateCheck(files: TemplateFiles | null) {
-  const settled = useDebounced(files, 350)
+  const settled = useSettled(files, 350)
   const query = useQuery({
     queryKey: ['template-check', settled],
     queryFn: () => (settled ? api.templates.validate(settled) : []),

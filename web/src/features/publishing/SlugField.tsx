@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api'
 import { useWorkspace } from '@/api/queries'
 import { Field, Input } from '@/ui/Field'
-import { useSettled } from '../builder/useSettled'
+import { useSettled } from '@/lib/useSettled'
 import css from './publishing.module.css'
 
 /** Checks an address while it is typed. `ok` is null until the answer is in. */
