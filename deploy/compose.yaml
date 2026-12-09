@@ -1,0 +1,148 @@
+# Pageflow as it runs in production: `npm run stack` starts it on this machine, at
+# http://pageflow.localhost:8080. Settings come from deploy/.env (see .env.example in this folder),
+# secrets from files in deploy/secrets. Needs Docker Engine 28 or newer.
+#
+#   internet ── caddy ── app ── renderer
+#               └── web ──┴─ render ──┘     (two networks; `render` leads nowhere else)
+
+name: pageflow
+
+x-hardened: &hardened
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-addresses: &addresses
+  PAGEFLOW_APP_URL: ${PAGEFLOW_APP_URL:-http://pageflow.localhost:${PAGEFLOW_HTTP_PORT:-8080}}
+  PAGEFLOW_PUBLIC_URL: ${PAGEFLOW_PUBLIC_URL:-http://preview.localhost:${PAGEFLOW_HTTP_PORT:-8080}}
+  PAGEFLOW_PRIVATE_URL: ${PAGEFLOW_PRIVATE_URL:-http://pf.localhost:${PAGEFLOW_HTTP_PORT:-8080}}
+
+services:
+  caddy:
+    <<: *hardened
+    image: pageflow-caddy:${PAGEFLOW_TAG:-local}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: caddy }
+    environment:
+      <<: *addresses
+      PAGEFLOW_HTTP_PORT: ${PAGEFLOW_HTTP_PORT:-8080}
+    ports:
+      - "${PAGEFLOW_BIND:-127.0.0.1}:${PAGEFLOW_HTTP_PORT:-8080}:${PAGEFLOW_HTTP_PORT:-8080}"
+      # Without a number, as on this machine, Docker picks a free one that nobody uses.
+      - "${PAGEFLOW_BIND:-127.0.0.1}:${PAGEFLOW_HTTPS_PORT:-}:443"
+    volumes:
+      - certificates:/data
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m"]
+    mem_limit: 256m
+    pids_limit: 128
+    networks:
+      web: { ipv4_address: "${PAGEFLOW_NET:-10.213.77}.2" }
+    depends_on: [app]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2020"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  app:
+    <<: *hardened
+    image: pageflow-app:${PAGEFLOW_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app
+      args:
+        VERSION: ${PAGEFLOW_VERSION:-dev}
+        CODEX: ${PAGEFLOW_CODEX:-off}
+    environment:
+      <<: *addresses
+      # Only on the network with Caddy. The renderer runs code from templates, so it can't reach this
+      # server, and above all not the inbox, where emails with working links are.
+      PAGEFLOW_HOST: ${PAGEFLOW_NET:-10.213.77}.10
+      PAGEFLOW_INBOX_HOST: ${PAGEFLOW_NET:-10.213.77}.10
+      PAGEFLOW_TRUSTED_PROXY: ${PAGEFLOW_NET:-10.213.77}.2
+      PAGEFLOW_RENDERER_URL: http://renderer:4320
+      PAGEFLOW_RENDERER_TOKEN_FILE: /run/secrets/renderer-token
+      PAGEFLOW_SMTP_HOST: ${PAGEFLOW_SMTP_HOST:-}
+      PAGEFLOW_SMTP_PORT: ${PAGEFLOW_SMTP_PORT:-}
+      PAGEFLOW_SMTP_USER: ${PAGEFLOW_SMTP_USER:-}
+      PAGEFLOW_SMTP_PASSWORD_FILE: /run/secrets/smtp-password
+      PAGEFLOW_MAIL_FROM: ${PAGEFLOW_MAIL_FROM:-}
+      PAGEFLOW_GOOGLE_CLIENT_ID: ${PAGEFLOW_GOOGLE_CLIENT_ID:-}
+      PAGEFLOW_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google-client-secret
+      PAGEFLOW_CODEX: ${PAGEFLOW_CODEX:-off}
+      PAGEFLOW_MAX_RUNS: ${PAGEFLOW_MAX_RUNS:-}
+      PAGEFLOW_LOG_LEVEL: ${PAGEFLOW_LOG_LEVEL:-}
+      PAGEFLOW_DISK_MIN_FREE_MB: ${PAGEFLOW_DISK_MIN_FREE_MB:-}
+    secrets: [renderer-token, smtp-password, google-client-secret]
+    ports:
+      # The local inbox. Never for anyone but this machine. With SMTP nothing listens here.
+      - "127.0.0.1:${PAGEFLOW_INBOX_PORT:-4325}:4325"
+    volumes:
+      # Database and files: what `backup` saves.
+      - data:/data
+      # AI logins and the signing key. Never in a backup.
+      - home:/home/pageflow
+    # Claude Code unpacks a part of itself here, so it has to be executable.
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=512m"]
+    mem_limit: ${PAGEFLOW_APP_MEMORY:-4g}
+    pids_limit: 512
+    # The server gives its work 25 seconds to end.
+    stop_grace_period: 40s
+    networks:
+      web: { ipv4_address: "${PAGEFLOW_NET:-10.213.77}.10" }
+      render:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch(`http://$${process.env.PAGEFLOW_HOST}:8080/healthz`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 1s
+
+  renderer:
+    <<: *hardened
+    image: pageflow-renderer:${PAGEFLOW_TAG:-local}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: renderer }
+    environment:
+      RENDERER_TOKEN_FILE: /run/secrets/renderer-token
+      RENDERER_SANDBOX: ${PAGEFLOW_RENDERER_SANDBOX:-on}
+    secrets: [renderer-token]
+    # Docker's own profile plus user namespaces, which Chromium's sandbox is made of.
+    security_opt: ["no-new-privileges:true", "seccomp=./seccomp-chromium.json"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=512m"]
+    mem_limit: ${PAGEFLOW_RENDERER_MEMORY:-2g}
+    pids_limit: 512
+    stop_grace_period: 15s
+    networks: [render]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4320/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 35s
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  web:
+    # Fixed, so that the app knows which address is Caddy's. Change PAGEFLOW_NET when it is taken.
+    ipam: { config: [{ subnet: "${PAGEFLOW_NET:-10.213.77}.0/24" }] }
+  render:
+    internal: true
+    driver_opts:
+      # Without this, the host itself would still have an address in here.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+volumes:
+  data:
+  home:
+  certificates:
+
+# `npm run stack` creates these. An empty file means that the setting isn't used.
+secrets:
+  renderer-token: { file: ./secrets/renderer-token }
+  smtp-password: { file: ./secrets/smtp-password }
+  google-client-secret: { file: ./secrets/google-client-secret }

@@ -1,9 +1,12 @@
+import { createPageReader } from '../../egress'
 import type { Services } from '../../services'
 import type { RunProfiles } from '../contract'
+import { createBuildProfile } from './build'
+import { createChatProfile } from './chat'
+import type { PageReader } from './chat/web'
 
-const missing = (kind: string) => () => {
-  throw new Error(`The ${kind} profile isn’t written yet.`)
-}
-
-/** What the AI may do in a project and in a chat. */
-export const createProfiles = (_s: Services): RunProfiles => ({ build: { setup: missing('build') }, chat: { setup: missing('chat') } })
+/** What the AI may do in a project and in a chat. Tests bring their own web. */
+export const createProfiles = (s: Services, o: { readPage?: PageReader } = {}): RunProfiles => ({
+  build: createBuildProfile(s),
+  chat: createChatProfile(s, o.readPage ?? createPageReader(s.config)),
+})

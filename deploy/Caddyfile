@@ -1,0 +1,53 @@
+# The front door of all three addresses. With http://….localhost addresses it speaks plain HTTP on
+# one port. With https:// addresses it gets and renews certificates by itself.
+#
+# The app decides by the Host header which site is asked for, and sets every security header
+# itself. Nothing here repeats or replaces them.
+{
+	admin off
+	persist_config off
+	http_port {$PAGEFLOW_HTTP_PORT:8080}
+	servers {
+		protocols h1 h2
+	}
+
+	# Access and error logs. Addresses can hold tokens: the same ones as in server/src/log.ts, and the
+	# names of private pages. Headers are left out, because redirects and referrers hold them too.
+	log default {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(?i)((?:/|%2F)(?:invite|reset-password|setup|_v|open)(?:/|%2F)|(?:[?&]|%3F|%26)(?:share|invite|token|code|state)(?:=|%3D))[^/?&#\s]+" "$1[redacted]"
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+{$PAGEFLOW_APP_URL}, {$PAGEFLOW_PUBLIC_URL}, {$PAGEFLOW_PRIVATE_URL} {
+	log
+
+	# A little more than the app's own largest limit (12 MB, for templates), so that people see its message.
+	request_body {
+		max_size 13MiB
+	}
+	encode zstd gzip
+	header {
+		-Server
+		-Via
+	}
+	# Whatever X-Forwarded-For a visitor sends is replaced by their address, as no proxy in front of this one
+	# is trusted. The app in turn believes that header only from here.
+	reverse_proxy app:8080 {
+		# Passes everything on at once.
+		flush_interval -1
+	}
+}
+
+# For the container's own health check.
+http://127.0.0.1:2020 {
+	bind 127.0.0.1
+	respond 200
+}

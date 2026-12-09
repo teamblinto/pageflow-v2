@@ -1,0 +1,114 @@
+# Pageflow
+
+Pageflow turns a client’s answers into a landing page. A client fills in a form, a member picks a template, and an AI writes the page. It can only fill the places the template marks as editable, so the design stays as it is. Members refine the page, then publish it publicly or share it privately.
+
+One workspace per installation, by invitation only. AI runs on your own Claude subscription; there are no API keys. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Run it
+
+You need [Node](https://nodejs.org) 24 or newer, and Chrome, Edge or Chromium for screenshots and page checks. It works on Windows, macOS and Linux.
+
+```
+npm run setup
+npm run dev
+```
+
+`npm run dev` prints a **one-time link that creates the owner**. Open it in Chrome, Edge or Firefox.
+
+| | Address |
+|---|---|
+| Pageflow | http://pageflow.localhost:4300 |
+| Public pages | http://preview.localhost:4310 |
+| Private pages and previews | http://pf.localhost:4310 |
+| Emails (nothing is really sent) | http://localhost:4325 |
+
+Three sample templates are included. For an example form, responses and two finished projects, run `npm run cli -- demo` once the owner exists.
+
+### As in production, with Docker
+
+You need Docker 28 or newer with Compose, such as Docker Desktop, and Node for the commands.
+
+```
+npm run stack
+```
+
+The first build takes several minutes. It then prints the addresses and the owner link. The app is at http://pageflow.localhost:8080, pages are at `preview.localhost:8080` and `pf.localhost:8080`, and emails at http://localhost:4325. Development and Docker keep separate data. Both use port 4325, so run one at a time or change `PAGEFLOW_INBOX_PORT`.
+
+| Command | |
+|---|---|
+| `npm run stack:stop` | Stops it and keeps the data |
+| `npm run stack:logs` | Follows the logs |
+| `npm run stack:cli -- <command>` | `setup`, `doctor`, `demo`, `backup` or `restore` |
+
+## Connect Claude
+
+In Pageflow, open **Settings → AI** as the owner and choose **Connect** for Claude. Open the link, sign in, and paste the code you get back. Without AI, everything else works: forms, templates, editing pages by hand and publishing.
+
+The login is stored in its own folder (`.pageflow/home`, or the `home` volume in Docker). Your personal `claude` and `codex` logins are never read. All members use this connection; the owner can switch that off.
+
+Codex is off by default. See [Known limits](#known-limits).
+
+## Settings
+
+Nothing has to be set. For development, copy `.env.example` to `.env`; for Docker, copy `deploy/.env.example` to `deploy/.env`. Both files explain every setting. The most useful ones:
+
+| Setting | |
+|---|---|
+| `PAGEFLOW_SMTP_HOST`, `_PORT`, `_USER`, `PAGEFLOW_MAIL_FROM` | Send real email instead of using the local inbox |
+| `PAGEFLOW_GOOGLE_CLIENT_ID` | Google sign-in, which is hidden until it is set up. The redirect address is `<app address>/api/auth/google/callback` |
+| `PAGEFLOW_MAX_RUNS` | AI runs at the same time (3) |
+| `PAGEFLOW_APP_URL`, `PAGEFLOW_PUBLIC_URL`, `PAGEFLOW_PRIVATE_URL` | The three addresses. They must be three different hosts |
+
+Secrets are files, never settings. In development, `PAGEFLOW_SMTP_PASSWORD_FILE` and `PAGEFLOW_GOOGLE_CLIENT_SECRET_FILE` hold their paths. In Docker, write them to `deploy/secrets/smtp-password` and `deploy/secrets/google-client-secret`.
+
+## Back up and restore
+
+```
+npm run cli -- backup                      # writes ./backups/pageflow-….tar.gz, also while Pageflow runs
+npm run cli -- restore <file> --force      # stop `npm run dev` first
+```
+
+With Docker, use `npm run stack:cli -- backup` and `npm run stack:cli -- restore <file> --force`. That restore stops and starts the app by itself.
+
+- A backup holds the database and all uploaded files, so **keep it private**. It doesn’t hold AI logins: after restoring on another computer, connect Claude again.
+- `--force` replaces existing data. The old data is moved to a `replaced-…` folder, not deleted.
+- After a restore, everyone signs in again, and earlier invites and share links no longer work. Members removed and pages unpublished since the backup are back, so check both.
+
+Data is in `.pageflow/data`, or in the `data` volume in Docker. `docker compose -f deploy/compose.yaml down -v` deletes everything in Docker, including the AI login.
+
+## If something doesn’t work
+
+Start with `npm run cli -- doctor`, or `npm run stack:cli -- doctor`. It checks the settings, database, disk, Chromium, AI programs and email.
+
+| | |
+|---|---|
+| The owner link has expired | `npm run cli -- setup` prints a new one |
+| “Port … is in use” | Stop the other program, or change the port in `.env` |
+| `pageflow.localhost` doesn’t open | Some browsers, such as older Safari versions, don’t know `.localhost` names. Use Chrome, Edge or Firefox |
+| Publishing says that the page can’t be checked | Chromium wasn’t found. Set `PAGEFLOW_CHROMIUM_PATH` |
+| AI says “Reconnect” | The login has expired. Connect again in Settings → AI |
+| AI work was interrupted | Pageflow was restarted. Press **Continue** in the conversation |
+| `renderer` stays unhealthy on Ubuntu | Ubuntu blocks what Chromium’s sandbox needs: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
+| Docker says that the network overlaps | Set another `PAGEFLOW_NET` in `deploy/.env` |
+
+## Work on it
+
+| Folder | |
+|---|---|
+| `shared/` | API contract, template rules and the one page renderer |
+| `server/` | HTTP and WebSocket API, database, AI runtime, command line |
+| `web/` | The app. [docs/DESIGN.md](docs/DESIGN.md) describes the interface |
+| `deploy/` | Docker images, Compose and Caddy |
+
+```
+npm run e2e:install    # once: the browser for the tests
+npm run check          # typecheck, lint, tests, build and browser tests
+```
+
+Tests use a scripted AI and never a real login. `web/e2e` tests the interface with mock data, and `web/e2e-real` the built app with the real server.
+
+## Known limits
+
+- **Codex** stays off until its containment has been proven with a real ChatGPT login. To try it anyway, set `PAGEFLOW_CODEX=on`. In development, also run `npm install --global @openai/codex@0.175.0`.
+- **Claude’s terms** restrict sharing a personal plan with other people. Anthropic could limit the account.
+- One installation is one workspace on one server.

@@ -13,7 +13,7 @@ const PAGE_HEADERS = {
 export const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' }
 
 /** What no page may do, wherever it is shown. */
-const CLOSED = ["default-src 'none'", "connect-src 'none'", "worker-src 'none'", "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "webrtc 'block'", 'font-src data:']
+const CLOSED = ["default-src 'none'", "connect-src 'none'", "worker-src 'none'", "frame-src 'none'", "object-src 'none'", "base-uri 'none'", 'font-src data:']
 
 /** A preview is one document with its code inside. `media` is the full address of its images. */
 export const previewHeaders = (o: { media: string; frameAncestors: string }) => ({

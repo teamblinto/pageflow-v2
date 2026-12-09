@@ -10,5 +10,5 @@ export default defineConfig({
   reporter: 'list',
   fullyParallel: true,
   use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure', ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-  webServer: { command: `pnpm exec vite build --mode mock && pnpm exec vite preview --mode mock --host 127.0.0.1 --port ${port} --strictPort`, url: `http://127.0.0.1:${port}`, reuseExistingServer: false, timeout: 120_000 },
+  webServer: { command: `vite build --mode mock && vite preview --mode mock --host 127.0.0.1 --port ${port} --strictPort`, url: `http://127.0.0.1:${port}`, reuseExistingServer: false, timeout: 120_000 },
 })

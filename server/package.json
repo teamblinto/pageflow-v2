@@ -4,8 +4,6 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --clear-screen=false --env-file-if-exists=../.env src/main.ts",
-    "cli": "tsx --env-file-if-exists=../.env src/cli.ts",
     "build": "node build.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc -p .",

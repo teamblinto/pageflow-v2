@@ -1,4 +1,5 @@
 import { blankTemplate, readTemplate, type Id, type PageCheck, type PageContent, type TemplateFiles, type TemplateVersion } from '@pageflow/shared'
+import { createFakeProvider } from '../../test/fakeProvider'
 import { setup, type TestContext } from '../../test/helpers'
 import { notFound } from '../http/errors'
 import type { Media, MediaFile, Projects, Renderer, RenderInput, RenderResult, Services, Templates } from '../services'
@@ -61,7 +62,8 @@ export function setupPages(o: { env?: Record<string, string> } = {}): TestPages 
   }
   const templates: Pick<Templates, 'findVersion'> = { findVersion }
   const replace: Partial<Services> = { media, projects: projects as Projects, templates: templates as Templates, renderer }
-  const t = setup({ replace, ...o })
+  // The real one starts a process, which can outlive a short test.
+  const t = setup({ replace, providers: [createFakeProvider()], ...o })
 
   const saveRevision = (projectId: Id, rev: number, versionId: Id, content: PageContent) =>
     t.db.insert('project_revisions', { project_id: projectId, rev, content: JSON.stringify(content), template_version_id: versionId, summary: '', kind: 'edit', user_id: t.owner.userId, created_at: nowIso() })

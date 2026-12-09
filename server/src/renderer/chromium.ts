@@ -16,7 +16,7 @@ export class Unavailable extends Error {}
 
 const DOCUMENT = `${RENDER_ORIGIN}/`
 /** The document carries its own policy. This repeats it and adds the sandbox previews run in. */
-const POLICY = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: ${RENDER_MEDIA}; font-src data:; base-uri 'none'; form-action 'none'; webrtc 'block'`
+const POLICY = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: ${RENDER_MEDIA}; font-src data:; base-uri 'none'; form-action 'none'`
 
 /**
  * Every request is answered or refused below. These flags are the wall behind that: no name

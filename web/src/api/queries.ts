@@ -86,22 +86,22 @@ export function useLiveUpdates(): void {
   }, [client])
 }
 
-export const useMe = () => useQuery({ queryKey: keys.me, queryFn: api.auth.me })
-export const useSignInMethods = () => useQuery({ queryKey: ['public', 'methods'], queryFn: api.auth.methods, staleTime: Infinity })
-export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: api.members.list })
-export const useInvites = () => useQuery({ queryKey: keys.invites, queryFn: api.members.invites })
-export const useWorkspace = () => useQuery({ queryKey: keys.workspace, queryFn: api.workspace.get })
-export const useConnections = () => useQuery({ queryKey: keys.connections, queryFn: api.ai.connections })
-export const useModels = () => useQuery({ queryKey: keys.models, queryFn: api.ai.models })
-export const useAiUsage = (enabled = true) => useQuery({ queryKey: keys.usage, queryFn: api.ai.usage, enabled })
-export const useForms = () => useQuery({ queryKey: keys.forms, queryFn: api.forms.list })
+export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api.auth.me() })
+export const useSignInMethods = () => useQuery({ queryKey: ['public', 'methods'], queryFn: () => api.auth.methods(), staleTime: Infinity })
+export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => api.members.list() })
+export const useInvites = () => useQuery({ queryKey: keys.invites, queryFn: () => api.members.invites() })
+export const useWorkspace = () => useQuery({ queryKey: keys.workspace, queryFn: () => api.workspace.get() })
+export const useConnections = () => useQuery({ queryKey: keys.connections, queryFn: () => api.ai.connections() })
+export const useModels = () => useQuery({ queryKey: keys.models, queryFn: () => api.ai.models() })
+export const useAiUsage = (enabled = true) => useQuery({ queryKey: keys.usage, queryFn: () => api.ai.usage(), enabled })
+export const useForms = () => useQuery({ queryKey: keys.forms, queryFn: () => api.forms.list() })
 export const useForm = (id: string) => useQuery({ queryKey: keys.form(id), queryFn: () => api.forms.get(id) })
 export const useSubmissions = (formId: string | null) =>
   useQuery({ queryKey: keys.submissions(formId ?? ''), queryFn: () => api.forms.submissions(formId ?? ''), enabled: formId !== null })
 export const useSubmission = (id: string) => useQuery({ queryKey: keys.submission(id), queryFn: () => api.forms.submission(id) })
-export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: api.templates.list })
+export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: () => api.templates.list() })
 export const useTemplate = (id: string) => useQuery({ queryKey: keys.template(id), queryFn: () => api.templates.get(id) })
-export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects.list })
+export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => api.projects.list() })
 /** Work that is cut off ends without an event, so ask now and then while some is in progress. */
 const CHECK_MS = 4000
 const isWorking = (run: Run | null | undefined) => run?.status === 'queued' || run?.status === 'running'
@@ -111,8 +111,8 @@ export const useProject = (id: string) =>
 export const useRevisions = (id: string, enabled = true) =>
   useQuery({ queryKey: keys.revisions(id), queryFn: () => api.projects.revisions(id), enabled })
 export const usePageLink = (projectId: string) => useQuery({ queryKey: keys.pageLink(projectId), queryFn: () => api.publishing.get(projectId) })
-export const useThreads = () => useQuery({ queryKey: keys.threads, queryFn: api.threads.list, refetchInterval: (q) => q.state.data?.some((t) => isWorking(t.activeRun)) && CHECK_MS })
-export const useTrash = () => useQuery({ queryKey: keys.trash, queryFn: api.trash.list })
+export const useThreads = () => useQuery({ queryKey: keys.threads, queryFn: () => api.threads.list(), refetchInterval: (q) => q.state.data?.some((t) => isWorking(t.activeRun)) && CHECK_MS })
+export const useTrash = () => useQuery({ queryKey: keys.trash, queryFn: () => api.trash.list() })
 export const useSearch = (text: string, enabled = true) =>
   useQuery({ queryKey: keys.search(text), queryFn: () => api.search.query(text), enabled, placeholderData: (previous) => previous })
 
@@ -141,7 +141,8 @@ interface ActionOptions<I, O> {
 export function useAction<I = void, O = void>(fn: (input: I) => Promise<O>, options: ActionOptions<I, O> = {}) {
   const toast = useToast()
   return useMutation<O, ApiError, I>({
-    mutationFn: fn,
+    // The library adds an argument of its own, which would be sent to the server.
+    mutationFn: (input) => fn(input),
     onSuccess: (result, input) => {
       options.onSuccess?.(result, input)
       const { success } = options
