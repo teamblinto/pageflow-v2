@@ -1,0 +1,239 @@
+.form {
+  --control: 2.75rem;
+  display: grid;
+  gap: var(--s8);
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+.head {
+  display: grid;
+  gap: var(--s3);
+}
+.head h2 {
+  font-size: var(--text-2xl);
+  letter-spacing: -0.025em;
+}
+.head p {
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+.section {
+  display: grid;
+  gap: var(--s1);
+}
+.form .section {
+  padding-top: var(--s8);
+  border-top: 1px solid var(--line);
+}
+.section :is(h2, h3) {
+  font-size: var(--text-xl);
+  letter-spacing: -0.015em;
+}
+.section p {
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+.question {
+  max-width: 100%;
+}
+.short {
+  max-width: 14rem;
+}
+.hint {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.error {
+  display: block;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.choices {
+  display: grid;
+  gap: var(--s1);
+  justify-items: start;
+}
+.choices legend {
+  padding: 0 0 var(--s1);
+  font-weight: 550;
+}
+.choices legend span {
+  margin-left: 0.25em;
+  color: var(--ink-3);
+  font-weight: 450;
+}
+.form .option {
+  align-items: center;
+  width: 100%;
+  min-height: 2.5rem;
+}
+.form .option input {
+  margin: 0;
+}
+.clear {
+  margin-left: -0.625rem;
+}
+
+.files {
+  display: grid;
+  gap: var(--s2);
+  border-radius: var(--r-md);
+}
+.over {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.pick {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.pickButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  padding-inline: var(--s4);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-md);
+  font-weight: 550;
+  cursor: pointer;
+}
+.pickButton:hover {
+  background: var(--hover);
+}
+.pick input[aria-invalid] + .pickButton {
+  border-color: var(--danger);
+}
+.pick input:focus-visible + .pickButton {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fileList li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 3rem;
+  padding-block: var(--s1);
+  border-bottom: 1px solid var(--line);
+}
+.fileName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fileName progress {
+  display: block;
+  width: 100%;
+  height: 0.25rem;
+  margin-top: var(--s1);
+}
+
+.summary {
+  padding: var(--s4);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+}
+.summary:focus {
+  outline: 2px solid var(--danger);
+  outline-offset: 0;
+}
+.summary p {
+  font-weight: 600;
+}
+.summary ul {
+  margin-top: var(--s1);
+}
+.summary a {
+  display: inline-block;
+  padding-block: 0.125rem;
+  text-underline-offset: 0.2em;
+}
+.trap {
+  position: absolute;
+  left: -100vw;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.foot {
+  display: grid;
+  gap: var(--s4);
+  justify-items: start;
+}
+.foot > div {
+  width: 100%;
+}
+.submit {
+  min-width: 9rem;
+  max-width: 100%;
+  min-height: 3rem;
+  font-size: var(--text-lg);
+  white-space: normal;
+}
+
+/* The public page */
+.public {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  background: var(--surface);
+  overflow-x: clip;
+}
+.sheet {
+  width: 100%;
+  max-width: 44rem;
+  padding: var(--s6) var(--s5) var(--s16);
+}
+.workspace {
+  margin-bottom: var(--s10);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sheet h1 {
+  font-size: var(--text-3xl);
+}
+.sheet h1:focus {
+  outline: none;
+}
+.assurance {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.message {
+  display: grid;
+  gap: var(--s3);
+  padding-bottom: var(--s4);
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+.message p {
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+.loading {
+  display: grid;
+  gap: var(--s8);
+}
+.loading > div {
+  display: grid;
+  gap: var(--s2);
+}
+@media (min-width: 48rem) {
+  .public {
+    padding: var(--s10) var(--s6) var(--s16);
+    background: var(--canvas);
+  }
+  .sheet {
+    padding: var(--s12) var(--s16) var(--s16);
+    background: var(--surface);
+    border-radius: var(--r-xl);
+  }
+}
+@media (max-width: 47.99rem) {
+  .submit {
+    width: 100%;
+  }
+}

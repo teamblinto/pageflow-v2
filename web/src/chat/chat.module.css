@@ -1,0 +1,231 @@
+.logWrap {
+  position: relative;
+  min-height: 0;
+  display: grid;
+}
+.log {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.log:focus-visible {
+  outline-offset: -2px;
+}
+.logInner {
+  display: grid;
+  gap: var(--s6);
+  padding: var(--s6) var(--s4);
+  width: 100%;
+  max-width: var(--chat-width, 46rem);
+  margin-inline: auto;
+}
+.jump {
+  position: absolute;
+  bottom: var(--s3);
+  left: 50%;
+  translate: -50% 0;
+  border-radius: 99px;
+}
+.user {
+  justify-self: end;
+  display: grid;
+  justify-items: end;
+  gap: var(--s1);
+  max-width: 85%;
+  min-width: 0;
+}
+.author {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+.bubble {
+  padding: 0.5625rem 0.875rem;
+  border-radius: var(--r-xl) var(--r-xl) 5px var(--r-xl);
+  background: var(--pressed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+.mention {
+  color: var(--accent);
+  font-weight: 550;
+  text-decoration: none;
+}
+.mention:hover {
+  text-decoration: underline;
+}
+.assistant {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.prose {
+  display: grid;
+  gap: var(--s3);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.prose ul,
+.prose ol {
+  display: grid;
+  gap: var(--s1);
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose li::marker {
+  color: var(--ink-3);
+}
+.prose strong {
+  font-weight: 620;
+}
+.prose code {
+  font: 0.9em var(--mono);
+  background: var(--hover);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+.toolGroup summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.toolGroup summary::-webkit-details-marker {
+  display: none;
+}
+.toolGroup summary:hover {
+  color: var(--ink);
+}
+.toolGroup summary svg {
+  transition: rotate var(--fast);
+}
+.toolGroup[open] summary svg {
+  rotate: 90deg;
+}
+.toolGroup[open] .tools {
+  margin-top: var(--s2);
+}
+.tools {
+  display: grid;
+  gap: 0.375rem;
+  font-size: var(--text-sm);
+}
+.tool {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.toolIcon {
+  flex: none;
+  width: 0.875rem;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  color: var(--ink-3);
+}
+.tool[data-status='done'] .toolIcon {
+  color: var(--success);
+}
+.tool[data-status='error'] .toolIcon {
+  color: var(--danger);
+}
+.toolDetail {
+  color: var(--ink-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toolDetail a {
+  text-underline-offset: 0.2em;
+}
+.working {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xl);
+  transition: border-color var(--fast);
+}
+.composer:focus-within {
+  border-color: var(--ink-2);
+}
+.composer:has(textarea:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.composer textarea {
+  width: 100%;
+  border: 0;
+  background: none;
+  resize: none;
+  outline: none;
+  field-sizing: content;
+  max-height: 14rem;
+  padding: 0.875rem 1rem 0.375rem;
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+.composer textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+.composer.large textarea {
+  font-size: var(--text-lg);
+  padding: 1.125rem 1.25rem 0.5rem;
+  min-height: 5.5rem;
+}
+@media (pointer: coarse) {
+  .composer textarea {
+    font-size: 1rem;
+  }
+}
+.composerRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0.375rem 0.4375rem 0.4375rem 0.5rem;
+}
+.composerTools {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+/* Long labels wrap at large text sizes instead of pushing Send off the screen. */
+.composerTools button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.composerHint {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+.send {
+  border-radius: 50%;
+}
+@media (max-width: 48rem) {
+  .composerHint {
+    display: none;
+  }
+}

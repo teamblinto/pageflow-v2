@@ -1,0 +1,250 @@
+.sections {
+  container: settings / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s12);
+}
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.section > header {
+  display: grid;
+  gap: var(--s1);
+}
+.section > header h2:focus {
+  outline: none;
+}
+.section > header p {
+  max-width: 60ch;
+  color: var(--ink-2);
+}
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 26rem;
+}
+.wideForm {
+  max-width: none;
+}
+.short {
+  max-width: 26rem;
+}
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s1);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.start {
+  justify-self: start;
+}
+.inline {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) auto;
+  justify-content: start;
+  align-items: start;
+  gap: var(--s2);
+  /* The line kept for an error already adds space below. */
+  margin-bottom: calc(var(--s6) * -1);
+}
+.inline > button {
+  /* Lines up with the input under its label. */
+  margin-top: calc(1.5em + 0.375rem);
+}
+
+/* Lists */
+.rows {
+  border-block: 1px solid var(--line);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-height: 4rem;
+  padding-block: var(--s3);
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rowTitle {
+  font-weight: 550;
+}
+.rowLines {
+  flex: 1;
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s3);
+}
+.rowText {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.rowMeta {
+  display: grid;
+  width: 9rem;
+  font-size: var(--text-sm);
+}
+.rowAction {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s1);
+}
+.rowMeta + .rowAction {
+  min-width: 4.75rem;
+}
+@container settings (max-width: 34rem) {
+  .row {
+    flex-wrap: wrap;
+  }
+  .rowMeta {
+    order: 1;
+    display: flex;
+    gap: var(--s3);
+    width: 100%;
+    padding-left: calc(32px + var(--s3));
+  }
+  /* Two buttons move under the text; one stays beside it. */
+  .row:not(:has(.rowMeta)) .rowMain {
+    flex-basis: 12rem;
+  }
+}
+.rowNote {
+  margin-top: var(--s1);
+  font-size: var(--text-sm);
+}
+
+.table {
+  width: 100%;
+  border-block: 1px solid var(--line);
+}
+.table th,
+.table td {
+  padding: var(--s3) var(--s4) var(--s3) 0;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table thead th {
+  padding-block: var(--s2);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 450;
+}
+.table tbody tr {
+  border-top: 1px solid var(--line);
+}
+.table tbody th {
+  font-weight: 550;
+}
+.table tbody td {
+  color: var(--ink-2);
+}
+.table tbody td::first-letter {
+  text-transform: uppercase;
+}
+.details {
+  display: grid;
+  gap: var(--s5);
+  max-width: 60ch;
+  overflow-wrap: anywhere;
+}
+.details dt {
+  font-weight: 550;
+}
+.details dd {
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+
+/* Dialogs */
+.dialogForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.otherWay {
+  margin: 0 auto 0 -0.875rem;
+}
+@media (max-width: 47.99rem) {
+  .otherWay {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+.steps {
+  display: grid;
+  gap: var(--s6);
+  counter-reset: step;
+}
+.steps > li {
+  counter-increment: step;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--s3);
+  padding-left: var(--s6);
+}
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  color: var(--ink-3);
+}
+.steps > li > div {
+  width: 100%;
+}
+.steps code {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+}
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+.code output {
+  font: 600 var(--text-2xl) / 1.25 var(--mono);
+}
+.waiting {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  color: var(--ink-2);
+}
+.waiting > :first-child {
+  translate: 0 0.125em;
+}
+.devHint {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}

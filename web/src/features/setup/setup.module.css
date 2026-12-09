@@ -1,0 +1,340 @@
+.setup {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  min-width: 0;
+  background: var(--surface);
+}
+.broken {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+}
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s3);
+  min-height: 3.5rem;
+  padding: var(--s2) var(--s3);
+}
+.close {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--r-md);
+  color: var(--ink-2);
+}
+.close:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.steps button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 2rem;
+  padding-inline: var(--s3);
+  border-radius: 99px;
+  color: var(--ink-3);
+  font-weight: 550;
+}
+.steps button:hover {
+  color: var(--ink);
+}
+.steps button span {
+  font-variant-numeric: tabular-nums;
+}
+.steps button[aria-current] {
+  background: var(--pressed);
+  color: var(--ink);
+}
+.saved {
+  justify-self: end;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.saved > span {
+  padding-right: var(--s3);
+}
+.saved button {
+  color: var(--danger);
+}
+.scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.content {
+  width: 100%;
+  max-width: 68rem;
+  margin-inline: auto;
+  padding: clamp(var(--s6), 7vh, var(--s16)) clamp(var(--s4), 4vw, var(--s10)) var(--s16);
+}
+.intro {
+  margin-bottom: clamp(var(--s6), 6vh, var(--s12));
+}
+.intro h1 {
+  font-size: var(--text-3xl);
+  letter-spacing: -0.035em;
+}
+.intro h1:focus {
+  outline: none;
+}
+.intro p {
+  margin-top: var(--s2);
+  color: var(--ink-2);
+  font-size: var(--text-lg);
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  align-items: start;
+  gap: var(--s10) var(--s12);
+}
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s8);
+  min-width: 0;
+}
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  min-width: 0;
+}
+.listSkeleton {
+  display: grid;
+  gap: var(--s5);
+  padding-block: var(--s3);
+}
+.responses {
+  display: grid;
+}
+.responses label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s3);
+  min-height: 3rem;
+  padding: var(--s2) var(--s3);
+  margin-inline: calc(var(--s3) * -1);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.responses label:hover {
+  background: var(--hover);
+}
+.responses label:has(:checked) {
+  background: var(--accent-soft);
+}
+.responses input,
+.templateName input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+}
+.responseName {
+  flex: 1;
+  min-width: 8rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.responseMeta {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.preview {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+}
+.answers {
+  display: grid;
+  gap: var(--s5);
+  max-height: min(34rem, 60dvh);
+  padding: var(--s6);
+  overflow-y: auto;
+  border-radius: inherit;
+}
+.answers > div {
+  display: grid;
+  gap: var(--s1);
+}
+.answers dt {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.answers dd {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.previewEmpty {
+  padding: var(--s6);
+  color: var(--ink-3);
+}
+.error {
+  margin-top: var(--s5);
+  color: var(--danger);
+}
+
+.templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: var(--s10) var(--s8);
+}
+.template {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--s2);
+}
+.template > label {
+  display: grid;
+  gap: var(--s3);
+  width: 100%;
+  cursor: pointer;
+}
+.template p {
+  color: var(--ink-2);
+}
+.template button {
+  margin-top: var(--s1);
+}
+.templatePicture {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-lg);
+  outline: 1px solid var(--line);
+  transition: outline-color var(--fast);
+}
+.template > label:hover .templatePicture {
+  outline-color: var(--line-control);
+}
+.template[data-selected='true'] .templatePicture {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.templateName {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.dialog {
+  max-width: 76rem;
+  height: calc(100dvh - 2rem);
+}
+.dialogStage {
+  flex: 1;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  outline: 1px solid var(--line);
+}
+.dialogSize {
+  margin-right: auto;
+}
+
+.chosen {
+  position: sticky;
+  top: 0;
+  display: grid;
+  overflow-wrap: anywhere;
+  gap: var(--s4);
+}
+.chosenActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.section h2 {
+  overflow-wrap: anywhere;
+}
+.editAnswers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.editAnswers li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2);
+}
+.editAnswers li > div {
+  display: grid;
+  gap: var(--s3);
+}
+.editAnswers li > button {
+  margin-top: 1.6875rem;
+}
+.foot {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3) clamp(var(--s4), 4vw, var(--s10));
+  padding-bottom: max(var(--s3), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.foot > * {
+  width: 100%;
+  max-width: 63rem;
+  margin-inline: auto;
+}
+.footRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@media (max-width: 63.99rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .preview,
+  .chosen {
+    position: static;
+  }
+  .chosen {
+    order: -1;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    align-items: center;
+  }
+  .chosen > :first-child {
+    grid-row: span 2;
+  }
+}
+@media (max-width: 47.99rem) {
+  .top {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding-inline: var(--s2);
+  }
+  .steps {
+    justify-content: center;
+  }
+  .steps button {
+    padding-inline: var(--s2);
+  }
+  .saved > span {
+    padding-right: var(--s1);
+  }
+  .dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    padding: var(--s4);
+    border-radius: 0;
+  }
+  .chosen {
+    grid-template-columns: 7rem minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,151 @@
+import { conformsToTemplate, fillTemplate, readTemplate, validateContent, validateTemplate, type ThreadDetail } from '@pageflow/shared'
+import { describe, expect, it, vi } from 'vitest'
+import { api } from '@/api'
+import { planEdit } from './aiEdit'
+import { sampleTemplates } from './templates'
+import { blankTemplate } from './templates/blank'
+
+const signIn = (who = 'maya') => api.auth.signIn({ email: `${who}@fieldnote.example`, password: 'pageflow' })
+const settled = async (threadId: string): Promise<ThreadDetail> => {
+  await vi.waitFor(async () => expect((await api.threads.get(threadId)).activeRun?.status ?? 'idle').toMatch(/idle|waiting/), { timeout: 8000, interval: 50 })
+  return api.threads.get(threadId)
+}
+const textOf = (thread: ThreadDetail) => (thread.messages.at(-1)?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join('')
+
+describe('templates', () => {
+  it.each([...sampleTemplates.map((t) => [t.slug, t.files] as const), ['blank', blankTemplate] as const])('%s is valid and self-contained', (_slug, files) => {
+    expect(validateTemplate(files).filter((i) => i.severity === 'error')).toEqual([])
+  })
+  it('rejects external files and network code', () => {
+    const issues = validateTemplate({ ...blankTemplate, 'styles.css': '@import url(x.css);\na{background:url(https://x.example/a.png)}', 'script.js': 'fetch("/x")' })
+    expect(issues.map((i) => `${i.file}:${i.line}`)).toEqual(['styles.css:1', 'styles.css:2', 'script.js:1'])
+  })
+})
+
+describe('seed', () => {
+  it('only contains content that fits its template', async () => {
+    await signIn()
+    for (const summary of await api.projects.list()) {
+      const project = await api.projects.get(summary.id)
+      const { templateVersion: version, content } = project
+      if (!version || !content) continue
+      expect(validateContent(version.manifest, content), project.name).toEqual([])
+      expect(conformsToTemplate(fillTemplate(version.files, content), version.files, content)).toBe(true)
+    }
+    const status = Object.fromEntries((await api.projects.list()).map((p) => [p.name, p.status]))
+    expect(status).toMatchObject({ 'Harbour & Oak': 'ready', 'Ledgerly launch page': 'ready', 'Northline Physio': 'ready', 'Studio Solène': 'ready', 'Plain Day 2027': 'needs_attention' })
+  })
+})
+
+describe('people working at the same time', () => {
+  it('refuses a template draft based on an older one', async () => {
+    await signIn()
+    const { id, draftRev } = await api.templates.create({ name: 'Shared', description: '', category: 'Other' })
+    const first = await api.templates.saveDraft({ templateId: id, rev: draftRev, files: { ...blankTemplate, 'script.js': '// one' } })
+    await expect(api.templates.saveDraft({ templateId: id, rev: draftRev, files: blankTemplate })).rejects.toMatchObject({ code: 'conflict' })
+    expect((await api.templates.get(id)).draft?.files['script.js']).toBe('// one')
+    expect((await api.templates.saveDraft({ templateId: id, rev: first.draftRev, files: blankTemplate })).draftRev).toBe(first.draftRev + 1)
+  })
+})
+
+describe('AI requests', () => {
+  it('continues a stopped change on a copied project without rebuilding the page', async () => {
+    await signIn()
+    const source = (await api.projects.list()).find((p) => p.name === 'Studio Solène')!
+    const copy = await api.projects.duplicate(source.id)
+    const thread = copy.buildThreadId!
+    const sent = await api.threads.send(thread, { text: 'Make the headline shorter', refs: [], modelId: '' })
+    await api.threads.stop(sent.activeRun!.id)
+    const stopped = await settled(thread)
+    expect(stopped.lastRun).toMatchObject({ kind: 'change', status: 'stopped' })
+    await api.threads.continueRun(stopped.lastRun!.id)
+    await settled(thread)
+    expect((await api.projects.revisions(copy.id)).map((r) => r.kind)).toEqual(['request', 'copy'])
+  })
+  it('understands its own suggestion for every optional section', () => {
+    for (const { files } of sampleTemplates) {
+      const { manifest, sample } = readTemplate(files['index.html'])
+      for (const s of manifest.sections.filter((x) => x.optional)) expect(planEdit(manifest, sample, `Hide “${s.label}”`).content?.hiddenSections, s.label).toEqual([...sample.hiddenSections, s.key])
+    }
+  })
+})
+
+describe('project flow', () => {
+  it('builds, refines without touching template code, publishes and restores', async () => {
+    await signIn()
+    const draft = await api.projects.create({ prompt: 'Build it' })
+    await api.projects.updateDraft(draft.id, { submissionId: 'sub_brightwell' })
+    const [template] = await api.templates.list()
+    const ready = await api.projects.updateDraft(draft.id, { templateVersionId: template!.latest!.id })
+    expect(ready.name).toBe('Brightwell Solar')
+    const building = await api.projects.confirmBuild(draft.id)
+    expect((await api.projects.confirmBuild(draft.id)).buildThreadId).toBe(building.buildThreadId)
+    await settled(building.buildThreadId!)
+    const built = await api.projects.get(draft.id)
+    expect(built.status).toBe('ready')
+    expect(built.content?.slots['hero.title']).toBe('Solar at a fixed price, fitted in two days')
+
+    await api.threads.send(building.buildThreadId!, { text: 'Make the headline shorter', refs: [], modelId: 'claude-opus' })
+    await settled(building.buildThreadId!)
+    const refined = await api.projects.get(draft.id)
+    expect(refined.content?.slots['hero.title']).toBe('Solar at a fixed price')
+    expect(refined.templateVersion?.files).toEqual(built.templateVersion?.files)
+
+    await api.threads.send(building.buildThreadId!, { text: 'Add a pricing table', refs: [], modelId: 'claude-opus' })
+    expect(textOf(await settled(building.buildThreadId!))).toContain('can only change its content')
+    expect((await api.projects.get(draft.id)).rev).toBe(refined.rev)
+
+    const link = await api.publishing.publish(draft.id, { slug: 'brightwell', visibility: 'private', noindex: true })
+    expect(link.displayUrl).toBe('pf.example.com/brightwell')
+    await api.projects.restoreRevision(draft.id, built.rev)
+    expect((await api.publishing.get(draft.id))?.hasChanges).toBe(true)
+  })
+
+  it('rejects stale and oversized writes', async () => {
+    await signIn()
+    const project = await api.projects.get('prj_northline')
+    const content = project.content!
+    await expect(api.projects.updateContent({ projectId: project.id, rev: project.rev - 1, content, summary: 'x' })).rejects.toMatchObject({ code: 'conflict' })
+    const long = { ...content, slots: { ...content.slots, 'hero.title': 'x'.repeat(500) } }
+    await expect(api.projects.updateContent({ projectId: project.id, rev: project.rev, content: long, summary: 'x' })).rejects.toMatchObject({ code: 'invalid' })
+  })
+})
+
+describe('access', () => {
+  it('hides private pages from visitors, and shows them with a share link', async () => {
+    const get = (share?: string) => api.publicPages.get({ slug: 'harbour-and-oak', host: 'private', share })
+    expect((await get()).status).toBe('unavailable')
+    expect((await get('old-harbour')).status).toBe('unavailable')
+    expect((await get('review-harbour')).status).toBe('ok')
+    expect((await api.publicPages.get({ slug: 'harbour-and-oak', host: 'public' })).status).toBe('unavailable')
+  })
+  it('keeps owner actions and chats away from members', async () => {
+    await signIn('theo')
+    await expect(api.members.invite('a@b.example')).rejects.toMatchObject({ code: 'forbidden' })
+    await expect(api.workspace.update({ name: 'x' })).rejects.toMatchObject({ code: 'forbidden' })
+    await expect(api.threads.get('th_chat_1')).rejects.toMatchObject({ code: 'not_found' })
+  })
+  it('asks for a password before changing the AI sign-in', async () => {
+    await signIn()
+    await expect(api.ai.disconnect('claude')).rejects.toMatchObject({ code: 'reauth_required' })
+    await api.auth.reauthenticate('pageflow')
+    await api.ai.disconnect('claude')
+    await expect(api.threads.create({ text: 'Hi', refs: [], modelId: 'claude-opus' })).rejects.toMatchObject({ code: 'ai_unavailable' })
+  })
+})
+
+describe('general chat', () => {
+  it('publishes only after confirmation', async () => {
+    await signIn()
+    const refs = [{ kind: 'project' as const, id: 'prj_solene', label: 'Studio Solène' }]
+    const { id } = await api.threads.create({ text: 'Publish @Studio Solène publicly', refs, modelId: 'claude-opus' })
+    const thread = await settled(id)
+    expect(await api.publishing.get('prj_solene')).toBeNull()
+    const card = thread.messages.at(-1)?.parts.find((p) => p.type === 'confirmation')
+    if (card?.type !== 'confirmation') throw new Error('No confirmation')
+    await api.threads.decide(card.id, true)
+    await settled(id)
+    expect((await api.publishing.get('prj_solene'))?.visibility).toBe('public')
+    await expect(api.threads.decide(card.id, true)).rejects.toMatchObject({ code: 'expired' })
+  })
+})

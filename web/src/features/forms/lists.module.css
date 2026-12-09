@@ -1,0 +1,175 @@
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  container-type: inline-size;
+}
+.filter {
+  max-width: 20rem;
+}
+.none {
+  padding-block: var(--s8);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.rowLink {
+  color: inherit;
+  font-weight: 550;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.rowLink::after {
+  content: '';
+  position: absolute;
+  inset: 0 calc(var(--s3) * -1);
+  border-radius: var(--r-md);
+}
+.rowLink:hover::after {
+  background: var(--hover);
+}
+.rowLink:focus-visible {
+  outline: none;
+}
+.rowLink:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.table {
+  width: 100%;
+  text-align: left;
+}
+.table tr {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+}
+.table :is(th, td) {
+  padding: 0.375rem var(--s6) 0.375rem 0;
+  font-weight: 450;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.table thead th {
+  padding-block: 0 var(--s2);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.table tbody tr {
+  height: 3.25rem;
+}
+.table .name {
+  width: 44%;
+  color: var(--ink);
+  white-space: normal;
+}
+.table .number {
+  padding-right: var(--s10);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table .actions {
+  position: relative;
+  width: var(--control);
+  padding-right: 0;
+}
+.narrowOnly {
+  display: none;
+}
+
+.rows li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) 7rem;
+  align-items: center;
+  gap: 0 var(--s4);
+  min-height: 3.25rem;
+  padding-block: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.used,
+.when {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.when {
+  text-align: right;
+}
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-2);
+}
+.loading > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s6);
+  height: 3.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+@container (max-width: 56rem) {
+  .table .wideCell,
+  .table thead th:nth-child(4) {
+    display: none;
+  }
+}
+@container (max-width: 34rem) {
+  .table .number {
+    padding: 0;
+  }
+  .table,
+  .table tbody {
+    display: block;
+  }
+  .table thead {
+    display: none;
+  }
+  .table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s4);
+    height: auto;
+    padding: var(--s3) 3rem var(--s3) 0;
+  }
+  .table :is(th, td) {
+    padding: 0;
+    font-size: var(--text-sm);
+  }
+  .table .name {
+    width: 100%;
+    font-size: var(--text-md);
+  }
+  /* One date is enough here: the last response, or the last edit without one. */
+  .table .wideCell {
+    display: block;
+  }
+  .table .wideCell[data-none],
+  .table .wideCell:not([data-none]) + td {
+    display: none;
+  }
+  .table .actions {
+    position: absolute;
+    right: -0.5rem;
+    top: 50%;
+    translate: 0 -50%;
+  }
+  .wideOnly {
+    display: none;
+  }
+  .narrowOnly {
+    display: inline;
+  }
+  .rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rows .rowLink {
+    grid-column: 1 / -1;
+  }
+  .used,
+  .when {
+    font-size: var(--text-sm);
+  }
+}

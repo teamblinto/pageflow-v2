@@ -1,0 +1,133 @@
+.spinner {
+  flex: none;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    border-right-color: currentColor;
+    border-style: dotted;
+  }
+}
+.skeleton {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--r-sm);
+  background: var(--pressed);
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s2);
+  max-width: 26rem;
+  margin: auto;
+  padding: var(--s16) var(--s4);
+  text-align: center;
+}
+.empty > svg {
+  color: var(--ink-3);
+  margin-bottom: var(--s2);
+}
+.empty p {
+  color: var(--ink-2);
+}
+.emptyAction {
+  margin-top: var(--s4);
+}
+.emptyAction:empty {
+  display: none;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.status::before {
+  content: '';
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--dot, var(--line-control));
+}
+.neutral {
+  --dot: var(--line-control);
+}
+.accent {
+  --dot: var(--accent-fill);
+}
+.success {
+  --dot: var(--success);
+}
+.warning {
+  --dot: light-dark(#c98200, #eebb62);
+}
+.danger {
+  --dot: var(--danger-fill);
+}
+.pulse::before {
+  animation: breathe 900ms ease-in-out infinite alternate;
+}
+.avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--pressed);
+  color: var(--ink-2);
+  font-weight: 600;
+  letter-spacing: 0;
+  user-select: none;
+}
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding-inline: 0.3125rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink-3);
+  font: 500 0.6875rem/1 var(--font);
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+.notice > div {
+  flex: 1 1 14rem;
+}
+.notice-neutral {
+  border: 1px solid var(--line);
+}
+.notice-warning {
+  background: var(--warning-soft);
+}
+.notice-danger {
+  background: var(--danger-soft);
+}

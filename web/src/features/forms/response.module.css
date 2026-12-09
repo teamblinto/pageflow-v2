@@ -1,0 +1,91 @@
+.heading:focus {
+  outline: none;
+}
+.answers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s12);
+}
+.answers h2 {
+  margin-bottom: var(--s5);
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.answers dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s6);
+}
+.answers dt {
+  margin-bottom: var(--s1);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.answers dd {
+  max-width: 65ch;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+.text {
+  white-space: pre-wrap;
+}
+.empty {
+  color: var(--ink-3);
+}
+.items {
+  display: grid;
+  gap: var(--s1);
+}
+.file {
+  display: grid;
+  gap: var(--s3);
+  padding-block: var(--s2);
+}
+.file img {
+  max-width: 100%;
+  max-height: 16rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  justify-self: start;
+}
+.fileRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+.fileRow small {
+  margin-left: var(--s1);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.neighbours {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s12);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.neighbours a {
+  justify-self: start;
+  max-width: 100%;
+  margin-left: -0.875rem;
+}
+.neighbours .older {
+  justify-self: end;
+  margin: 0 -0.875rem 0 0;
+}
+.position {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.loading {
+  display: grid;
+  gap: var(--s6);
+}
+.loading > div {
+  display: grid;
+  gap: var(--s2);
+}

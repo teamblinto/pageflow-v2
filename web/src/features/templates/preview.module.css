@@ -1,0 +1,18 @@
+.stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sunken);
+}
+.sheet {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: max(1280px, 100%);
+  height: calc(100% / var(--scale, 1));
+  transform: translateX(-50%) scale(var(--scale, 1));
+  transform-origin: 50% 0;
+}
+.mobile .sheet {
+  width: 390px;
+}

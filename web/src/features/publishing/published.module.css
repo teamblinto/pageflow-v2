@@ -1,0 +1,30 @@
+.page {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  background: var(--surface);
+}
+.frame {
+  align-self: stretch;
+}
+.unavailable {
+  display: grid;
+  gap: var(--s3);
+  max-width: 30rem;
+  padding: var(--s6);
+  text-align: center;
+}
+.unavailable p {
+  color: var(--ink-2);
+}
+.member {
+  margin-top: var(--s8);
+  font-size: var(--text-sm);
+}
+.member a {
+  color: var(--ink-3);
+  text-underline-offset: 0.2em;
+}
+.member a:hover {
+  color: var(--ink);
+}

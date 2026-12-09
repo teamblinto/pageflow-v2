@@ -1,0 +1,38 @@
+.preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  overflow: hidden;
+}
+.preview iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* Pages choose their own colours; the app theme must not leak in. */
+  color-scheme: light;
+}
+.preview iframe[data-shown='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+.thumbnail {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--sunken);
+}
+.thumbnail iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  height: 800px;
+  border: 0;
+  transform-origin: 0 0;
+  transform: scale(var(--scale, 0.25));
+  color-scheme: light;
+  pointer-events: none;
+}

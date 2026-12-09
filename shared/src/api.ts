@@ -1,0 +1,193 @@
+import type {
+  AiConnection,
+  AiUsageRow,
+  Answers,
+  AssetRef,
+  ChangeEvent,
+  ClaudeSignIn,
+  CodexSignIn,
+  FileAnswer,
+  FormDetail,
+  FormSchema,
+  FormSummary,
+  Id,
+  Invite,
+  InvitePreview,
+  ModelOption,
+  PageContent,
+  PageLink,
+  ProjectDetail,
+  ProjectDraftPatch,
+  ProjectRevision,
+  ProjectSummary,
+  ProviderId,
+  PublicForm,
+  PublicPage,
+  PublishInput,
+  SearchResult,
+  ShareLink,
+  Submission,
+  TemplateDetail,
+  TemplateFiles,
+  TemplateIssue,
+  TemplateSummary,
+  TemplateVersion,
+  ThreadDetail,
+  ThreadSummary,
+  TrashItem,
+  User,
+  Visibility,
+  Workspace,
+} from './types'
+
+/**
+ * The only door between UI and data. The mock and the future HTTP client both
+ * implement it. Every method rejects with `ApiError`.
+ */
+export interface ApiClient {
+  auth: {
+    /** Null when signed out. */
+    me: () => Promise<User | null>
+    signIn: (input: { email: string; password: string }) => Promise<User>
+    signInWithGoogle: () => Promise<User>
+    signOut: () => Promise<void>
+    /** Resolves whether or not the address exists. */
+    requestPasswordReset: (email: string) => Promise<void>
+    /** Rejects `expired` when the link can't be used. */
+    checkResetToken: (token: string) => Promise<{ email: string }>
+    resetPassword: (input: { token: string; password: string }) => Promise<User>
+    getInvite: (token: string) => Promise<InvitePreview>
+    acceptInvite: (input: { token: string; name: string; password: string }) => Promise<User>
+    updateProfile: (input: { name: string }) => Promise<User>
+    changePassword: (input: { current: string; next: string }) => Promise<void>
+    /** Opens a short window in which AI sign-in and sign-out are allowed. */
+    reauthenticate: (password: string) => Promise<void>
+  }
+  members: {
+    list: () => Promise<User[]>
+    remove: (userId: Id) => Promise<void>
+    invites: () => Promise<Invite[]>
+    /** `url` is returned once so it can be copied. */
+    invite: (email: string) => Promise<{ invite: Invite; url: string }>
+    resendInvite: (inviteId: Id) => Promise<{ invite: Invite; url: string }>
+    revokeInvite: (inviteId: Id) => Promise<void>
+  }
+  workspace: {
+    get: () => Promise<Workspace>
+    update: (patch: Partial<Omit<Workspace, 'pageHosts'>>) => Promise<Workspace>
+  }
+  ai: {
+    connections: () => Promise<AiConnection[]>
+    models: () => Promise<ModelOption[]>
+    usage: () => Promise<AiUsageRow[]>
+    startClaudeSignIn: () => Promise<ClaudeSignIn>
+    completeClaudeSignIn: (code: string) => Promise<AiConnection>
+    saveClaudeToken: (token: string) => Promise<AiConnection>
+    startCodexSignIn: () => Promise<CodexSignIn>
+    /** Resolves once the device code is approved. */
+    waitForCodexSignIn: (signal?: AbortSignal) => Promise<AiConnection>
+    disconnect: (provider: ProviderId) => Promise<void>
+  }
+  forms: {
+    list: () => Promise<FormSummary[]>
+    get: (formId: Id) => Promise<FormDetail>
+    create: (input?: { title?: string }) => Promise<FormDetail>
+    /** Autosave. Rejects `conflict` when `rev` is stale. */
+    saveDraft: (input: { formId: Id; rev: number; draft: FormSchema }) => Promise<FormDetail>
+    /** Freezes the draft as a new version and opens the form. */
+    publish: (formId: Id) => Promise<FormDetail>
+    setOpen: (formId: Id, open: boolean) => Promise<FormDetail>
+    duplicate: (formId: Id) => Promise<FormDetail>
+    remove: (formId: Id) => Promise<void>
+    submissions: (formId: Id) => Promise<Submission[]>
+    submission: (submissionId: Id) => Promise<Submission>
+    /** Permanent. Owner only. */
+    purgeSubmission: (submissionId: Id) => Promise<void>
+  }
+  publicForms: {
+    /** Rejects `not_found`, or `expired` when the form is closed. */
+    get: (publicId: string) => Promise<PublicForm>
+    upload: (publicId: string, file: File) => Promise<FileAnswer>
+    /** `trap` comes from a hidden field that only bots fill in. */
+    submit: (input: { publicId: string; versionId: Id; answers: Answers; trap: string }) => Promise<void>
+  }
+  templates: {
+    list: () => Promise<TemplateSummary[]>
+    get: (templateId: Id) => Promise<TemplateDetail>
+    version: (versionId: Id) => Promise<TemplateVersion>
+    create: (input: { name: string; description: string; category: string; files?: TemplateFiles }) => Promise<TemplateDetail>
+    updateDetails: (templateId: Id, patch: { name?: string; description?: string; category?: string }) => Promise<TemplateDetail>
+    validate: (files: TemplateFiles) => Promise<TemplateIssue[]>
+    /** Autosave. Rejects `conflict` when `rev` isn't the current `draftRev`. */
+    saveDraft: (input: { templateId: Id; rev: number; files: TemplateFiles }) => Promise<TemplateDetail>
+    discardDraft: (templateId: Id) => Promise<TemplateDetail>
+    /** Rejects `invalid` when the draft has errors. */
+    publishVersion: (templateId: Id, notes: string) => Promise<TemplateDetail>
+    duplicate: (templateId: Id) => Promise<TemplateDetail>
+    remove: (templateId: Id) => Promise<void>
+    /** Creates a version only this project can use, and pins the project to it. */
+    createProjectVersion: (projectId: Id, files: TemplateFiles) => Promise<TemplateVersion>
+  }
+  projects: {
+    list: () => Promise<ProjectSummary[]>
+    get: (projectId: Id) => Promise<ProjectDetail>
+    create: (input: { prompt: string }) => Promise<ProjectDetail>
+    updateDraft: (projectId: Id, patch: ProjectDraftPatch) => Promise<ProjectDetail>
+    /** Idempotent: freezes the brief, pins the template and queues the build. */
+    confirmBuild: (projectId: Id) => Promise<ProjectDetail>
+    rename: (projectId: Id, name: string) => Promise<ProjectDetail>
+    duplicate: (projectId: Id) => Promise<ProjectDetail>
+    remove: (projectId: Id) => Promise<void>
+    /** Rejects `conflict` when `rev` is stale and `invalid` when a slot rule is broken. */
+    updateContent: (input: { projectId: Id; rev: number; content: PageContent; summary: string }) => Promise<ProjectDetail>
+    revisions: (projectId: Id) => Promise<ProjectRevision[]>
+    restoreRevision: (projectId: Id, rev: number) => Promise<ProjectDetail>
+  }
+  publishing: {
+    /** Null until the project is first published. */
+    get: (projectId: Id) => Promise<PageLink | null>
+    suggestSlug: (projectId: Id) => Promise<string>
+    checkSlug: (projectId: Id, slug: string) => Promise<{ ok: boolean; reason: string | null }>
+    /** First publish, or publish the latest changes. */
+    publish: (projectId: Id, input: PublishInput) => Promise<PageLink>
+    updateLink: (projectId: Id, patch: Partial<PublishInput>) => Promise<PageLink>
+    unpublish: (projectId: Id) => Promise<PageLink>
+    rollback: (projectId: Id, publicationId: Id) => Promise<PageLink>
+    createShareLink: (projectId: Id, input: { label: string; days: number }) => Promise<ShareLink>
+    revokeShareLink: (projectId: Id, shareLinkId: Id) => Promise<void>
+  }
+  publicPages: {
+    get: (input: { slug: string; host: Visibility; share?: string }) => Promise<PublicPage>
+  }
+  threads: {
+    /** General chats of the signed-in member. */
+    list: () => Promise<ThreadSummary[]>
+    get: (threadId: Id) => Promise<ThreadDetail>
+    /** Live snapshots while a run streams. Returns an unsubscribe function. */
+    watch: (threadId: Id, listener: (thread: ThreadDetail) => void) => () => void
+    /** Creates the chat and sends its first message. */
+    create: (input: { text: string; refs: AssetRef[]; modelId: string }) => Promise<ThreadDetail>
+    /** In a project, `fix` asks the AI to work through the open checks. */
+    send: (threadId: Id, input: { text: string; refs: AssetRef[]; modelId: string; fix?: boolean }) => Promise<ThreadDetail>
+    rename: (threadId: Id, title: string) => Promise<void>
+    remove: (threadId: Id) => Promise<void>
+    stop: (runId: Id) => Promise<void>
+    /** Resumes an interrupted or failed run. */
+    continueRun: (runId: Id) => Promise<void>
+    decide: (confirmationId: Id, approve: boolean) => Promise<void>
+  }
+  media: {
+    upload: (file: File) => Promise<{ url: string }>
+  }
+  search: {
+    query: (text: string) => Promise<SearchResult[]>
+  }
+  trash: {
+    list: () => Promise<TrashItem[]>
+    restore: (kind: TrashItem['kind'], id: Id) => Promise<void>
+    /** Permanent. Owner only. */
+    purge: (kind: TrashItem['kind'], id: Id) => Promise<void>
+  }
+  /** Returns an unsubscribe function. */
+  subscribe: (listener: (event: ChangeEvent) => void) => () => void
+}

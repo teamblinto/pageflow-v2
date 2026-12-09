@@ -1,0 +1,579 @@
+/**
+ * Domain types shared by the web app, the mock API and (later) the server.
+ * Dates are ISO strings. Ids are opaque strings.
+ */
+
+export type Id = string
+export type IsoDate = string
+
+// ── People ────────────────────────────────────────────────────────────────
+
+export type Role = 'owner' | 'member'
+
+export interface User {
+  id: Id
+  name: string
+  email: string
+  role: Role
+  joinedAt: IsoDate
+  lastActiveAt: IsoDate | null
+  hasPassword: boolean
+}
+
+export interface Invite {
+  id: Id
+  email: string
+  invitedBy: Id
+  createdAt: IsoDate
+  expiresAt: IsoDate
+  status: 'pending' | 'expired' | 'accepted' | 'revoked'
+}
+
+/** What an unauthenticated visitor may learn from an invite link. */
+export interface InvitePreview {
+  email: string
+  workspaceName: string
+  invitedByName: string
+  expiresAt: IsoDate
+}
+
+export interface Workspace {
+  name: string
+  defaultPrompt: string
+  membersCanUseAi: boolean
+  shareLinkDays: number
+  /** Where published pages live. Set by the deployment. */
+  readonly pageHosts: Record<Visibility, string>
+}
+
+// ── Forms ─────────────────────────────────────────────────────────────────
+
+export type FieldType =
+  | 'short_text'
+  | 'long_text'
+  | 'email'
+  | 'url'
+  | 'phone'
+  | 'number'
+  | 'date'
+  | 'choice'
+  | 'checkboxes'
+  | 'dropdown'
+  | 'file'
+  | 'section'
+
+export interface FormField {
+  id: Id
+  type: FieldType
+  label: string
+  help: string
+  required: boolean
+  /** choice, checkboxes and dropdown only */
+  options?: string[]
+  placeholder?: string
+}
+
+export interface FormSchema {
+  title: string
+  description: string
+  fields: FormField[]
+  submitLabel: string
+  thanksMessage: string
+}
+
+/** draft: never opened. open: accepting responses. closed: link shows a closed message. */
+export type FormStatus = 'draft' | 'open' | 'closed'
+
+export interface FormVersion {
+  id: Id
+  formId: Id
+  number: number
+  schema: FormSchema
+  createdAt: IsoDate
+  createdBy: Id
+}
+
+export interface FormSummary {
+  id: Id
+  publicId: string
+  title: string
+  status: FormStatus
+  questionCount: number
+  responseCount: number
+  lastResponseAt: IsoDate | null
+  updatedAt: IsoDate
+  createdBy: Id
+}
+
+export interface FormDetail extends FormSummary {
+  /** Autosaved working copy. Visitors only ever see `live`. */
+  draft: FormSchema
+  live: FormVersion | null
+  /** True when `draft` differs from `live`. */
+  hasUnpublishedChanges: boolean
+  rev: number
+}
+
+export interface FileAnswer {
+  name: string
+  size: number
+  type: string
+  url: string
+}
+
+export type AnswerValue = string | string[] | FileAnswer[] | null
+export type Answers = Record<Id, AnswerValue>
+
+export interface Submission {
+  id: Id
+  formId: Id
+  formVersionId: Id
+  /** Schema the client actually answered, so old responses always read correctly. */
+  schema: FormSchema
+  answers: Answers
+  /** Best human label, e.g. the business name. */
+  label: string
+  createdAt: IsoDate
+  usedByProjectIds: Id[]
+}
+
+export interface PublicForm {
+  publicId: string
+  versionId: Id
+  schema: FormSchema
+  workspaceName: string
+}
+
+// ── Templates ─────────────────────────────────────────────────────────────
+
+export interface TemplateFiles {
+  'index.html': string
+  'styles.css': string
+  'script.js': string
+}
+export type TemplateFileName = keyof TemplateFiles
+
+export type SlotType = 'text' | 'rich' | 'image' | 'link' | 'list'
+
+export interface SlotDef {
+  key: string
+  type: SlotType
+  label: string
+  section: string | null
+  required: boolean
+  /** text and rich: characters */
+  maxLength?: number
+  /** list only */
+  minItems?: number
+  maxItems?: number
+  fields?: SlotDef[]
+}
+
+export interface SectionDef {
+  key: string
+  label: string
+  optional: boolean
+}
+
+export interface StyleVariable {
+  name: string
+  label: string
+  type: 'color' | 'choice'
+  /** Allowed values. Anything else is rejected. */
+  options: string[]
+  default: string
+}
+
+export interface SlotManifest {
+  sections: SectionDef[]
+  slots: SlotDef[]
+  variables: StyleVariable[]
+}
+
+export interface ImageValue {
+  src: string
+  alt: string
+}
+export interface LinkValue {
+  href: string
+}
+export type ScalarSlotValue = string | ImageValue | LinkValue
+export type ListItemValue = Record<string, ScalarSlotValue>
+export type SlotValue = ScalarSlotValue | ListItemValue[]
+
+/** Everything that can vary between two pages built from one template version. */
+export interface PageContent {
+  slots: Record<string, SlotValue>
+  hiddenSections: string[]
+  variables: Record<string, string>
+}
+
+export interface TemplateIssue {
+  severity: 'error' | 'warning'
+  message: string
+  file: TemplateFileName
+  line?: number
+}
+
+export interface TemplateVersion {
+  id: Id
+  templateId: Id
+  number: number
+  notes: string
+  files: TemplateFiles
+  manifest: SlotManifest
+  /** The template's own sample copy. */
+  sample: PageContent
+  createdAt: IsoDate
+  createdBy: Id
+  /** Set when this version exists for one project only. */
+  projectId: Id | null
+}
+
+export interface TemplateSummary {
+  id: Id
+  name: string
+  description: string
+  category: string
+  updatedAt: IsoDate
+  createdBy: Id
+  latest: TemplateVersion | null
+  projectCount: number
+  hasDraft: boolean
+}
+
+export interface TemplateDraft {
+  files: TemplateFiles
+  updatedAt: IsoDate
+  updatedBy: Id
+}
+
+export interface TemplateDetail extends TemplateSummary {
+  versions: TemplateVersion[]
+  draft: TemplateDraft | null
+  /** Goes up whenever the draft is saved, discarded or published. */
+  draftRev: number
+}
+
+// ── Projects ──────────────────────────────────────────────────────────────
+
+export type ProjectStatus = 'draft' | 'building' | 'ready' | 'needs_attention'
+export type SetupStep = 'brief' | 'template' | 'review'
+
+export interface BriefAnswer {
+  id: Id
+  label: string
+  value: string
+}
+
+/** An editable copy. Editing it never changes the client's submission. */
+export interface ProjectBrief {
+  prompt: string
+  formId: Id | null
+  submissionId: Id | null
+  answers: BriefAnswer[]
+}
+
+export interface PageCheck {
+  id: Id
+  severity: 'error' | 'warning'
+  message: string
+  slot: string | null
+}
+
+export interface ProjectSummary {
+  id: Id
+  name: string
+  status: ProjectStatus
+  step: SetupStep
+  clientName: string | null
+  templateName: string | null
+  updatedAt: IsoDate
+  updatedBy: Id
+  publication: { state: 'public' | 'private'; slug: string; hasChanges: boolean } | null
+  /** Rendered page for the card, or null before the first build. */
+  thumbnail: { html: string } | null
+}
+
+export interface ProjectDetail extends Omit<ProjectSummary, 'thumbnail'> {
+  brief: ProjectBrief
+  templateVersion: TemplateVersion | null
+  content: PageContent | null
+  rev: number
+  checks: PageCheck[]
+  buildThreadId: Id | null
+  createdAt: IsoDate
+}
+
+export interface ProjectDraftPatch {
+  name?: string
+  step?: SetupStep
+  prompt?: string
+  submissionId?: Id | null
+  formId?: Id | null
+  answers?: BriefAnswer[]
+  templateVersionId?: Id | null
+}
+
+export interface ProjectRevision {
+  rev: number
+  projectId: Id
+  content: PageContent
+  templateVersionId: Id
+  summary: string
+  /** `build` is part of the first version, `request` was asked of the AI, `edit` was typed by hand. */
+  kind: 'build' | 'request' | 'edit' | 'restore' | 'copy' | 'template'
+  author: { type: 'user'; userId: Id } | { type: 'ai'; runId: Id; userId: Id }
+  createdAt: IsoDate
+  published: boolean
+}
+
+// ── Publishing ────────────────────────────────────────────────────────────
+
+export type Visibility = 'public' | 'private'
+
+export interface Publication {
+  id: Id
+  projectId: Id
+  rev: number
+  createdAt: IsoDate
+  createdBy: Id
+  live: boolean
+}
+
+export interface ShareLink {
+  id: Id
+  label: string
+  createdAt: IsoDate
+  createdBy: Id
+  expiresAt: IsoDate
+  revokedAt: IsoDate | null
+  /** Only present in the response that creates it. */
+  url?: string
+}
+
+export interface PageLink {
+  projectId: Id
+  slug: string
+  visibility: Visibility
+  noindex: boolean
+  live: Publication | null
+  publications: Publication[]
+  shareLinks: ShareLink[]
+  /** Address people see, e.g. preview.example.com/landing-page-1 */
+  displayUrl: string
+  /** Address that opens the page. */
+  url: string
+  hasChanges: boolean
+}
+
+export interface PublishInput {
+  slug: string
+  visibility: Visibility
+  noindex: boolean
+}
+
+export type PublicPage =
+  | { status: 'ok'; title: string; html: string }
+  | { status: 'redirect'; to: string }
+  | { status: 'unavailable' }
+
+// ── Threads, messages, runs ───────────────────────────────────────────────
+
+export type AssetKind = 'project' | 'form' | 'template' | 'submission'
+
+export interface AssetRef {
+  kind: AssetKind
+  id: Id
+  label: string
+}
+
+export type ProviderId = 'claude' | 'codex'
+
+export interface ModelOption {
+  id: string
+  provider: ProviderId
+  label: string
+  description: string
+  available: boolean
+  /** The one to start with when nobody has chosen. */
+  isDefault: boolean
+}
+
+export type ToolStatus = 'running' | 'done' | 'error'
+
+export interface TextPart {
+  type: 'text'
+  text: string
+}
+export interface ToolPart {
+  type: 'tool'
+  id: Id
+  label: string
+  detail: string
+  status: ToolStatus
+  target: AssetRef | null
+}
+export interface RevisionPart {
+  type: 'revision'
+  rev: number
+  changed: string[]
+}
+export interface ConfirmationPart {
+  type: 'confirmation'
+  id: Id
+  kind: 'write' | 'destructive' | 'publish'
+  title: string
+  confirmLabel: string
+  target: AssetRef
+  details: { label: string; value: string }[]
+  status: 'pending' | 'approved' | 'declined' | 'expired'
+  expiresAt: IsoDate
+  decidedBy: Id | null
+}
+export type MessagePart = TextPart | ToolPart | RevisionPart | ConfirmationPart
+
+export interface Message {
+  id: Id
+  threadId: Id
+  role: 'user' | 'assistant'
+  authorId: Id | null
+  refs: AssetRef[]
+  parts: MessagePart[]
+  createdAt: IsoDate
+  runId: Id | null
+}
+
+export type RunStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting'
+  | 'done'
+  | 'stopped'
+  | 'interrupted'
+  | 'failed'
+
+export interface RunProgress {
+  /** 0 to 1 */
+  value: number
+  label: string
+  /** Page section being written, so the preview can follow. */
+  section: string | null
+}
+
+export interface Run {
+  id: Id
+  threadId: Id
+  /** `fix` works through the page's open checks instead of reading the message. */
+  kind: 'build' | 'change' | 'fix' | 'chat'
+  status: RunStatus
+  modelId: string
+  startedBy: Id
+  startedAt: IsoDate
+  finishedAt: IsoDate | null
+  progress: RunProgress | null
+  error: { code: ApiErrorCode; message: string } | null
+}
+
+export interface ThreadSummary {
+  id: Id
+  kind: 'build' | 'chat'
+  title: string
+  updatedAt: IsoDate
+  activeRun: Run | null
+}
+
+export interface ThreadDetail extends ThreadSummary {
+  projectId: Id | null
+  messages: Message[]
+  /** Most recent run, active or finished. */
+  lastRun: Run | null
+}
+
+// ── AI connections ────────────────────────────────────────────────────────
+
+export interface AiConnection {
+  provider: ProviderId
+  status: 'disconnected' | 'connected' | 'expired' | 'limited'
+  account: string | null
+  plan: string | null
+  connectedAt: IsoDate | null
+  /** Set when status is `limited`. */
+  resetsAt: IsoDate | null
+}
+
+export interface ClaudeSignIn {
+  url: string
+}
+export interface CodexSignIn {
+  verificationUrl: string
+  userCode: string
+  expiresAt: IsoDate
+}
+
+export interface AiUsageRow {
+  userId: Id
+  name: string
+  runs: number
+  lastRunAt: IsoDate | null
+}
+
+// ── Trash and search ──────────────────────────────────────────────────────
+
+export interface TrashItem {
+  kind: 'project' | 'form' | 'template'
+  id: Id
+  label: string
+  deletedAt: IsoDate
+  deletedBy: Id
+  purgesAt: IsoDate
+}
+
+export interface SearchResult extends AssetRef {
+  hint: string
+}
+
+// ── Errors and events ─────────────────────────────────────────────────────
+
+export type ApiErrorCode =
+  | 'unauthenticated'
+  | 'forbidden'
+  | 'not_found'
+  | 'invalid'
+  | 'conflict'
+  | 'expired'
+  | 'reauth_required'
+  | 'ai_unavailable'
+  | 'ai_limit'
+  | 'network'
+
+export class ApiError extends Error {
+  readonly code: ApiErrorCode
+  /** Field name → message, for `invalid`. */
+  readonly fields: Record<string, string>
+  constructor(code: ApiErrorCode, message: string, fields: Record<string, string> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.fields = fields
+  }
+}
+
+/** Topics that changed. The UI refetches what it shows; it never patches from events. */
+export type Topic =
+  | 'session'
+  | 'members'
+  | 'workspace'
+  | 'ai'
+  | 'forms'
+  | 'submissions'
+  | 'templates'
+  | 'projects'
+  | 'publishing'
+  | 'threads'
+  | 'trash'
+
+export interface ChangeEvent {
+  topic: Topic
+  id: Id | null
+}
