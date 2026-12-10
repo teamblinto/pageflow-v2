@@ -27,7 +27,8 @@ jobs:
       - run: npm run setup
       - run: npm run typecheck
       - run: npm run lint
-      # The tests of the renderer use the runner's own Chrome.
+      # The tests of the renderer use the runner's own Chromium. Ubuntu keeps user namespaces from it, which its sandbox is made of.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run test
       - run: npm run build
       - run: npm run e2e:install
