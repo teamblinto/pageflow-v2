@@ -89,7 +89,7 @@ Data is in `.pageflow/data`, or in the `data` volume in Docker. `docker compose 
 
 ## Production
 
-https://pageflow.rightleftagency.com runs the Docker stack on one Ubuntu server. Every push to `main` goes there once all checks have passed: GitHub Actions publishes the images it checked, then runs [deploy/deploy.sh](deploy/deploy.sh) on the server. A version that doesn’t become healthy turns the run red and the previous one starts again. If the database can no longer be used by the previous version, the new one stays.
+https://pageflow.rightleftagency.com runs the Docker stack on one Ubuntu server. Public pages are on `pages.preview.pageflow.rightleftagency.com`, private ones on `private.preview.pageflow.rightleftagency.com`. Every push to `main` goes there once all checks have passed: GitHub Actions publishes the images it checked, then runs [deploy/deploy.sh](deploy/deploy.sh) on the server. A version that doesn’t become healthy turns the run red and the previous one starts again. If the database can no longer be used by the previous version, the new one stays.
 
 Everything is in `/opt/pageflow` on the server. After changing `.env`, run the latest `deploy` job again. After changing only a file in `secrets`, `docker restart pageflow-app-1` is enough. The first deploy needs, once:
 

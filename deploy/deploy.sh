@@ -44,8 +44,10 @@ start() {
 
 compose "$release" pull --quiet
 if ! start "$release"; then
-  compose "$release" logs --tail 100 || true
-  echo "$sha doesn’t work." >&2
+  # Not printed: the repository is public, so anyone can read this output, and the logs hold visitors' addresses.
+  (umask 077 && compose "$release" logs --timestamps --tail 500 > "$root/failed.log" 2>&1) || true
+  compose "$release" ps --all --format 'table {{.Service}}\t{{.Status}}' || true
+  echo "$sha doesn’t work. Its logs are in $root/failed.log on the server." >&2
   if [[ -n $previous && $previous != "$release" ]]; then
     if start "$previous"; then
       echo "Went back to ${previous##*/}." >&2
