@@ -25,7 +25,7 @@ x-addresses: &addresses
 services:
   caddy:
     <<: *hardened
-    image: pageflow-caddy:${PAGEFLOW_TAG:-local}
+    image: ${PAGEFLOW_IMAGES:-pageflow}-caddy:${PAGEFLOW_TAG:-local}
     build: { context: .., dockerfile: deploy/Dockerfile, target: caddy }
     environment:
       <<: *addresses
@@ -51,7 +51,7 @@ services:
 
   app:
     <<: *hardened
-    image: pageflow-app:${PAGEFLOW_TAG:-local}
+    image: ${PAGEFLOW_IMAGES:-pageflow}-app:${PAGEFLOW_TAG:-local}
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -106,7 +106,7 @@ services:
 
   renderer:
     <<: *hardened
-    image: pageflow-renderer:${PAGEFLOW_TAG:-local}
+    image: ${PAGEFLOW_IMAGES:-pageflow}-renderer:${PAGEFLOW_TAG:-local}
     build: { context: .., dockerfile: deploy/Dockerfile, target: renderer }
     environment:
       RENDERER_TOKEN_FILE: /run/secrets/renderer-token
