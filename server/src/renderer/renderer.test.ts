@@ -29,12 +29,13 @@ const page = (o: { body?: string; css?: string; js?: string }): TemplateFiles =>
 })
 const input = (files: TemplateFiles, o: Partial<RenderInput> = {}): RenderInput => ({ html: renderPage(files, readTemplate(files['index.html']).sample, RENDER_MEDIA), media: [], width: 390, screenshot: false, ...o })
 
-describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
+// Any test may have to start a browser, which gets 30 seconds, and then wait for a page, which gets 15.
+describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, { timeout: 60_000 }, () => {
   let pool: RenderPool
   const render = (files: TemplateFiles, o: Partial<RenderInput> = {}): Promise<RenderResult> => pool.render(input(files, o))
   // The first start on a new CI machine takes up to 20 seconds. Chromium itself gets 30 for it.
   beforeAll(async () => {
-    pool = new RenderPool({ executablePath: executablePath!, sandbox, log: silentLogger, timeoutMs: 6000 })
+    pool = new RenderPool({ executablePath: executablePath!, sandbox, log: silentLogger, timeoutMs: 15_000 })
     expect(await pool.available()).toBe(true)
   }, 40_000)
   afterAll(() => pool.close())
@@ -227,7 +228,7 @@ describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
       const [a, b, ok] = await Promise.allSettled([...hangs.map((js) => render(page({ js }))), render(blankTemplate)])
       for (const r of [a, b]) expect(r).toMatchObject({ status: 'rejected', reason: { message: 'The page stops responding, probably because its script never finishes.' } })
       expect(ok).toMatchObject({ status: 'fulfilled', value: { overflow: 0 } })
-    }, 40_000)
+    })
 
     it('says so when the page replaces itself', async () => {
       await expect(render(page({ js: `location.href = 'about:blank'` }))).rejects.toThrow(/another address|can’t be shown/)
@@ -261,11 +262,11 @@ describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
       expect(await t.renderer.available()).toBe(true)
       expect((await t.renderer.render(input(blankTemplate, { screenshot: true }))).screenshot!.length).toBeGreaterThan(1000)
       await expect(t.renderer.render(input(page({ js: `location.href = 'about:blank'` })))).rejects.toMatchObject({ code: 'invalid' })
-      const [first] = childrenOf(process.pid, 'renderer')
+      const [first] = childrenOf(process.pid, RENDERER)
       expect(first).toBeDefined()
       process.kill(first!, 'SIGKILL')
       expect((await t.renderer.render(input(blankTemplate))).overflow).toBe(0)
-      const [second] = childrenOf(process.pid, 'renderer')
+      const [second] = childrenOf(process.pid, RENDERER)
       const browsers = childrenOf(second!, '')
       expect(second).not.toBe(first)
       expect(browsers.length).toBeGreaterThan(0)
@@ -275,7 +276,7 @@ describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
     } finally {
       await t.cleanup()
     }
-  }, 60_000)
+  })
 })
 
 const alive = (pid: number) => {
@@ -285,7 +286,9 @@ const alive = (pid: number) => {
     return false
   }
 }
-/** Direct child processes whose command line contains `text`. */
+/** Only in the renderer's own command line. Chromium's has the word “renderer” too, and this process also runs browsers. */
+const RENDERER = join('renderer', 'main.ts')
+/** Direct child processes whose command line contains `text`. Windows can still list one that has ended. */
 function childrenOf(pid: number, text: string): number[] {
   const out =
     process.platform === 'win32'
@@ -295,7 +298,7 @@ function childrenOf(pid: number, text: string): number[] {
     .split('\n')
     .filter((line) => line.trim() && line.includes(text))
     .map((line) => parseInt(line, 10))
-    .filter((id) => id > 0)
+    .filter((id) => id > 0 && alive(id))
 }
 
 describe('without a browser', () => {
