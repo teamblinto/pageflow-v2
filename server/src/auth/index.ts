@@ -135,7 +135,8 @@ export function createAuth(s: Services): Services['auth'] {
     getInvite(_rc, token) {
       const invite = openInvite(db, token)
       const inviter = db.one<{ name: string }>('SELECT name FROM users WHERE id = ?', invite.invited_by)
-      return { email: invite.email, workspaceName: workspaceSettings(db).name, invitedByName: inviter?.name ?? 'The owner', expiresAt: invite.expires_at }
+      const workspace = workspaceSettings(db)
+      return { email: invite.email, workspaceName: workspace.name, workspaceLogo: workspace.logo, invitedByName: inviter?.name ?? 'The owner', expiresAt: invite.expires_at }
     },
     async acceptInvite(rc, { token, name: input, password }) {
       openInvite(db, token)

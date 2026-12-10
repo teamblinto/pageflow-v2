@@ -264,3 +264,32 @@
 .waiting > :first-child {
   translate: 0 0.125em;
 }
+
+.logo {
+  display: grid;
+  gap: var(--s2);
+}
+.logo legend {
+  padding: 0;
+  margin-bottom: var(--s2);
+  font-weight: 550;
+}
+.logoRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.logoPicture {
+  display: grid;
+  place-items: center;
+  min-width: 4rem;
+  height: 4rem;
+  padding-inline: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.logoProblem {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}

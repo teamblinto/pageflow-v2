@@ -8,7 +8,7 @@ import { ReviewStep } from './ReviewStep'
 import { TemplateStep } from './TemplateStep'
 import { useSetupDraft } from './useSetupDraft'
 
-vi.mock('@tanstack/react-router', () => ({ useBlocker: () => undefined, createLink: () => () => null, Link: () => null }))
+vi.mock('@tanstack/react-router', () => ({ useBlocker: () => undefined, useNavigate: () => () => undefined, createLink: () => () => null, Link: () => null }))
 
 // It draws whole pages in frames, which jsdom can't.
 vi.mock('@/ui/PagePreview', () => ({ PageThumbnail: () => null, PagePreview: () => null }))
@@ -76,6 +76,46 @@ it('leaves the choice open when there are more', async () => {
   await settle(() => undefined)
   expect(radios.map((r) => r.checked)).toEqual([false, false])
   expect((await api.projects.get(ID)).templateVersion).toBeNull()
+})
+
+const pick = async (name: string) => {
+  const radio = await screen.findByRole('radio', { name })
+  await settle(() => void fireEvent.click(radio))
+}
+
+it('offers a template that was just created, and publishes its first version when it is chosen', async () => {
+  const made = await api.templates.create({ name: 'Fresh', description: '', category: '' })
+  expect((await api.templates.list()).map((t) => t.name)).toContain('Fresh')
+  renderApp(<Step step="template" />)
+  const radios = await screen.findAllByRole<HTMLInputElement>('radio')
+  expect(radios).toHaveLength((await api.templates.list()).length)
+  // Looking isn't choosing.
+  expect((await api.templates.get(made.id)).latest).toBeNull()
+  await pick('Fresh')
+  await vi.waitFor(async () => expect((await api.projects.get(ID)).templateVersion).toMatchObject({ templateId: made.id, number: 1 }))
+  await vi.waitFor(() => expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Fresh' }).checked).toBe(true))
+  expect(await api.templates.get(made.id)).toMatchObject({ draft: null, latest: { number: 1 } })
+})
+
+it('never publishes the only template by itself', async () => {
+  const made = await api.templates.create({ name: 'Fresh', description: '', category: '' })
+  await api.templates.remove('tpl_leadgen')
+  renderApp(<Step step="template" />)
+  expect((await screen.findByRole<HTMLInputElement>('radio')).checked).toBe(false)
+  await settle(() => undefined)
+  expect((await api.templates.get(made.id)).latest).toBeNull()
+})
+
+it('says why an unfinished template can’t be used, and keeps the choice from before', async () => {
+  await api.templates.create({ name: 'Broken', description: '', category: '', files: { 'index.html': '<p>No editable places</p>', 'styles.css': '', 'script.js': '' } })
+  renderApp(<Step step="template" />)
+  await pick('Lead generation')
+  await vi.waitFor(async () => expect((await api.projects.get(ID)).templateVersion?.templateId).toBe('tpl_leadgen'))
+  await pick('Broken')
+  expect(await screen.findByText(/“Broken” can’t be used yet/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Lead generation' }).checked).toBe(true)
+  expect((await api.projects.get(ID)).templateVersion?.templateId).toBe('tpl_leadgen')
 })
 
 it('drops an unedited response with its form', async () => {

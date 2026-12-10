@@ -3,6 +3,7 @@ import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
 import { keys, queryClient, useAction, useWorkspace } from '@/api/queries'
 import { useUser } from '@/app/AppShell'
+import { WorkspaceLogo } from '@/app/Logo'
 import { cx } from '@/lib/cx'
 import { plural } from '@/lib/format'
 import { Loaded, Skeleton } from '@/ui/Feedback'
@@ -10,6 +11,7 @@ import { Field, Input, Select, Textarea } from '@/ui/Field'
 import formCss from '../auth/form.module.css'
 import { useFieldErrors } from '../auth/useFieldErrors'
 import { tooLong } from '../auth/validate'
+import { LogoField } from './LogoField'
 import { SaveRow } from './SaveRow'
 import { Section } from './Section'
 import css from './settings.module.css'
@@ -23,7 +25,16 @@ export default function WorkspacePage() {
     <div className={css.sections}>
       <Section title="General" text={isOwner ? undefined : 'Only the owner can change these.'}>
         <Loaded query={workspace} loading={<GeneralSkeleton />}>
-          {(saved) => (isOwner ? <GeneralForm saved={saved} /> : <GeneralDetails saved={saved} />)}
+          {(saved) =>
+            isOwner ? (
+              <>
+                <LogoField logo={saved.logo} />
+                <GeneralForm saved={saved} />
+              </>
+            ) : (
+              <GeneralDetails saved={saved} />
+            )
+          }
         </Loaded>
       </Section>
       <Trash />
@@ -89,6 +100,14 @@ function GeneralForm({ saved }: { saved: Workspace }) {
 
 const GeneralDetails = ({ saved }: { saved: Workspace }) => (
   <dl className={css.details}>
+    {saved.logo && (
+      <div>
+        <dt>Logo</dt>
+        <dd>
+          <WorkspaceLogo src={saved.logo} size={40} />
+        </dd>
+      </div>
+    )}
     <div>
       <dt>Workspace name</dt>
       <dd>{saved.name}</dd>
@@ -106,6 +125,7 @@ const GeneralDetails = ({ saved }: { saved: Workspace }) => (
 
 const GeneralSkeleton = () => (
   <div className={css.details}>
+    <Skeleton width="14rem" height="4rem" />
     <Skeleton width="14rem" height="2.75rem" />
     <Skeleton height="5rem" />
     <Skeleton width="14rem" height="2.75rem" />

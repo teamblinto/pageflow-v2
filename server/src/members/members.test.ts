@@ -35,7 +35,7 @@ describe('invites', () => {
     expect(url).toMatch(/^https:\/\/pageflow\.test\/invite\/[\w-]{43}$/)
     expect(created).toMatchObject({ email: 'new@pageflow.test', status: 'pending', invitedBy: t.owner.userId })
     expect(Math.abs(Date.parse(created.expiresAt) - Date.now() - 7 * DAY)).toBeLessThan(10_000)
-    expect(await call(t, null, 'auth.getInvite', token)).toEqual({ email: 'new@pageflow.test', workspaceName: 'Pageflow', invitedByName: 'Olive Owner', expiresAt: created.expiresAt })
+    expect(await call(t, null, 'auth.getInvite', token)).toEqual({ email: 'new@pageflow.test', workspaceName: 'Pageflow', workspaceLogo: null, invitedByName: 'Olive Owner', expiresAt: created.expiresAt })
     await expect(call(t, null, 'auth.acceptInvite', { token, name: ' ', password: 'long enough' })).rejects.toMatchObject({ fields: { name: 'Enter your name.' } })
     await expect(call(t, null, 'auth.acceptInvite', { token, name: 'Nora', password: 'short' })).rejects.toMatchObject({ fields: { password: 'Use at least 8 characters.' } })
     expect(await accept(token)).toMatchObject({ email: 'new@pageflow.test', role: 'member' })
@@ -134,7 +134,7 @@ describe('removing a member', () => {
 
 describe('the workspace', () => {
   it('has defaults, and saves only what was sent', async () => {
-    const defaults = { name: 'Pageflow', defaultPrompt: 'Create a landing page from this client brief using the selected template.', membersCanUseAi: true, shareLinkDays: 7 }
+    const defaults = { name: 'Pageflow', logo: null, defaultPrompt: 'Create a landing page from this client brief using the selected template.', membersCanUseAi: true, shareLinkDays: 7 }
     const pageHosts = { public: new URL(PUBLIC).host, private: new URL(PRIVATE).host }
     expect(await call(t, t.member, 'workspace.get')).toEqual({ ...defaults, pageHosts })
     await call(t, t.owner, 'workspace.update', { name: ' Fieldnote ' })

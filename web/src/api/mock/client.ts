@@ -258,6 +258,7 @@ export const mockClient: ApiClient = {
         return {
           email: invite.email,
           workspaceName: db.workspace.name,
+          workspaceLogo: db.workspace.logo,
           invitedByName: db.users.find((u) => u.id === invite.invitedBy)?.name ?? 'The owner',
           expiresAt: invite.expiresAt,
         }
@@ -490,7 +491,7 @@ export const mockClient: ApiClient = {
         const version = db.formVersions.find((v) => v.id === row?.liveVersionId)
         if (!row || !version) throw new ApiError('not_found', 'This form isn’t available.')
         if (row.status === 'closed') throw new ApiError('expired', 'This form is closed.')
-        return { publicId, versionId: version.id, schema: version.schema, workspaceName: db.workspace.name }
+        return { publicId, versionId: version.id, schema: version.schema, workspaceName: db.workspace.name, workspaceLogo: db.workspace.logo }
       })
     },
     async upload(_publicId, file) {

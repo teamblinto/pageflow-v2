@@ -6,6 +6,7 @@ import type { Db } from '../db'
  * first, because the search stops once every file has been found.
  */
 const PLACES = [
+  "SELECT value AS text FROM settings WHERE key = 'workspace'",
   'SELECT media_name AS text FROM form_uploads',
   'SELECT answers AS text FROM submissions',
   'SELECT media AS text FROM publications',

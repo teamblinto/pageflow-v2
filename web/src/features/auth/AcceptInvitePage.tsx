@@ -72,11 +72,11 @@ export default function AcceptInvitePage({ token, problem }: { token: string; pr
       </AuthLayout>
     )
 
-  const { email, workspaceName, invitedByName } = invite.data
+  const { email, workspaceName, workspaceLogo, invitedByName } = invite.data
   // Joining signs in, and that account must not be mistaken for an earlier one.
   if (me.data && accept.isIdle && google.isIdle)
     return (
-      <AuthLayout title="You’re already signed in" text={<>This invite to {workspaceName} is for {email}. You’re signed in as {me.data.email}. To accept it, sign out first.</>}>
+      <AuthLayout logo={workspaceLogo} title="You’re already signed in" text={<>This invite to {workspaceName} is for {email}. You’re signed in as {me.data.email}. To accept it, sign out first.</>}>
         <div className={css.actions}>
           <Button variant="primary" loading={signOut.isPending} onClick={() => signOut.mutate()}>
             Sign out and accept
@@ -88,7 +88,7 @@ export default function AcceptInvitePage({ token, problem }: { token: string; pr
       </AuthLayout>
     )
   return (
-    <AuthLayout title={`Join ${workspaceName}`} text={`${invitedByName} invited you to build landing pages together in Pageflow.`}>
+    <AuthLayout logo={workspaceLogo} title={`Join ${workspaceName}`} text={`${invitedByName} invited you to build landing pages together in Pageflow.`}>
       {problem && google.isIdle && accept.isIdle && (
         <div className={css.problem}>
           <Notice tone="danger">{googleProblem(problem)}</Notice>

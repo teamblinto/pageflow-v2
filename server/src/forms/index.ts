@@ -117,7 +117,8 @@ export function createForms(s: Services): Pick<Services, 'forms' | 'publicForms'
         const { formId, version } = openForm(s, publicId, 'This form is closed.')
         // Now, not after someone has answered everything.
         assertRoom(s, formId)
-        return { publicId, versionId: version.id, schema: version.schema, workspaceName: workspaceSettings(db).name }
+        const workspace = workspaceSettings(db)
+        return { publicId, versionId: version.id, schema: version.schema, workspaceName: workspace.name, workspaceLogo: workspace.logo }
       },
       submit(rc, { publicId, versionId, key, answers: input, trap }) {
         // Only bots fill this in. They get the same answer as everyone else.

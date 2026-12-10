@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import { useAction } from '@/api/queries'
+import { WorkspaceLogo } from '@/app/Logo'
 import { Button } from '@/ui/Button'
 import { useConfirm } from '@/ui/Dialog'
 import { Loaded, Notice, Skeleton } from '@/ui/Feedback'
@@ -79,7 +80,13 @@ const byQuestion = (schema: FormSchema, { fields }: ApiError) =>
   )
 
 function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<PublicForm | undefined> }) {
-  const { publicId, schema, workspaceName } = form
+  const { publicId, schema, workspaceName, workspaceLogo } = form
+  const brand = (
+    <p className={css.workspace}>
+      {workspaceLogo && <WorkspaceLogo src={workspaceLogo} size={32} />}
+      <span>{workspaceName}</span>
+    </p>
+  )
   const confirm = useConfirm()
   const [response, setResponse] = useState(() => readResponse(form))
   const { answers } = response
@@ -95,7 +102,7 @@ function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<P
   if (send.isSuccess)
     return (
       <>
-        <p className={css.workspace}>{workspaceName}</p>
+        {brand}
         <Message title="All done" focus>
           <p>{schema.thanksMessage}</p>
         </Message>
@@ -134,7 +141,7 @@ function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<P
   }
   return (
     <>
-      <p className={css.workspace}>{workspaceName}</p>
+      {brand}
       <RespondentForm
         schema={schema}
         answers={answers}

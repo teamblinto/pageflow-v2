@@ -89,7 +89,7 @@ describe('editing', () => {
     expect(first.live!.schema.fields[0]!.options).toEqual(['One', 'Two'])
     const edited = await call(t, t.member, 'forms.saveDraft', { formId: first.id, rev: first.rev, draft: schemaOf(field('b')) })
     expect(edited.hasUnpublishedChanges).toBe(true)
-    expect(await call(t, null, 'publicForms.get', first.publicId)).toEqual({ publicId: first.publicId, versionId: first.live!.id, schema: first.live!.schema, workspaceName: 'Acme Studio' })
+    expect(await call(t, null, 'publicForms.get', first.publicId)).toEqual({ publicId: first.publicId, versionId: first.live!.id, schema: first.live!.schema, workspaceName: 'Acme Studio', workspaceLogo: null })
     const second = await call(t, t.member, 'forms.publish', first.id)
     expect(second.live).toMatchObject({ number: 2 })
     expect(t.db.one('SELECT schema FROM form_versions WHERE id = ?', first.live!.id)).toEqual({ schema: JSON.stringify(first.live!.schema) })
