@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { query, type SDKUserMessage, type SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { LimitWindow } from '@pageflow/shared'
 import type { Logger } from '../../log'
 import { errorText } from '../../util'
 import type { ProviderTurn, TurnInput, TurnOutcome } from '../contract'
@@ -8,7 +9,7 @@ import { ClaudeMapper } from './mapper'
 import { expectedTools, turnOptions } from './options'
 
 /** Runs one turn in a `claude` process of its own. */
-export function startClaudeTurn(input: TurnInput, o: { claudePath: string; env: () => Promise<Record<string, string>>; log: Logger }): ProviderTurn {
+export function startClaudeTurn(input: TurnInput, o: { claudePath: string; env: () => Promise<Record<string, string>>; log: Logger; onLimits?: (windows: LimitWindow[]) => void }): ProviderTurn {
   const abort = new AbortController()
   const ended = Promise.withResolvers<void>()
   let running: ReturnType<typeof query> | null = null
@@ -38,7 +39,7 @@ export function startClaudeTurn(input: TurnInput, o: { claudePath: string; env: 
     return child
   }
   async function play(): Promise<TurnOutcome> {
-    const mapper = new ClaudeMapper(expectedTools(input), input.onEvent)
+    const mapper = new ClaudeMapper(expectedTools(input), input.onEvent, o.onLimits)
     let thrown = ''
     try {
       const env = await o.env()

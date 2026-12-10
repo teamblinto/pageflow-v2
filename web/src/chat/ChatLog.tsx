@@ -2,15 +2,16 @@ import type { AssetRef, ConfirmationPart, Message, MessagePart, RevisionPart, Ru
 import { Link } from '@tanstack/react-router'
 import { ArrowDown, Check, ChevronRight, X } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { api } from '@/api'
-import { useAction, useMe, useMembers } from '@/api/queries'
+import { useMe, useMembers } from '@/api/queries'
 import { cx } from '@/lib/cx'
 import { Button, LinkButton } from '@/ui/Button'
 import { CopyButton, Notice, Spinner } from '@/ui/Feedback'
 import { Input } from '@/ui/Field'
 import { useAiProblem, useRunProblem } from './aiProblem'
 import css from './chat.module.css'
+import { ContinueButton } from './ContinueButton'
 import { RichText } from './RichText'
+import type { Choice } from './useModelChoice'
 
 /** Link to the screen that shows an asset. */
 export function AssetLink({ asset, className, children }: { asset: AssetRef; className?: string; children?: ReactNode }) {
@@ -122,17 +123,16 @@ function MentionText({ text, refs }: { text: string; refs: AssetRef[] }) {
   return <p>{rest}</p>
 }
 
-function RunNotice({ run }: { run: Run }) {
+function RunNotice({ run, choice }: { run: Run; choice: Choice }) {
   // Every reply is queued for a moment. Only a real wait is worth mentioning.
   const [waited, setWaited] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), 1500)
     return () => clearTimeout(timer)
   }, [])
-  const retry = useAction(api.threads.continueRun)
   const problem = useRunProblem(run)
   /** Shown above the composer. */
-  const everywhere = useAiProblem('message')
+  const everywhere = useAiProblem()
   if (run.status === 'queued' && waited) return <p className={css.working}><Spinner /> Waiting for other work to finish</p>
   if (run.status === 'queued' || run.status === 'running') return <p className={css.working}><Spinner /> {run.progress?.label ?? 'Thinking'}</p>
   if (run.status === 'stopped') return <p className={css.working}>{run.error?.message ?? 'Stopped.'}</p>
@@ -147,8 +147,12 @@ function RunNotice({ run }: { run: Run }) {
     <Notice
       tone={run.status === 'failed' ? 'danger' : 'warning'}
       action={
-        !problem ? <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate(run.id)}>{run.status === 'failed' ? 'Try again' : 'Continue'}</Button>
-          : here?.fix && <LinkButton to="/settings/ai" size="sm">{here.fix}</LinkButton>
+        !everywhere && (
+          <div className={css.actions}>
+            {here?.fix && <LinkButton to="/settings/ai" size="sm">{here.fix}</LinkButton>}
+            <ContinueButton run={run} choice={choice} />
+          </div>
+        )
       }
     >
       {reason}{here && ` ${here.message}`}
@@ -158,10 +162,12 @@ function RunNotice({ run }: { run: Run }) {
 
 interface ChatLogProps extends PartRenderers {
   thread: ThreadDetail
+  /** Goes on with a reply that stopped. */
+  choice: Choice
   className?: string
 }
 /** Scrollable conversation that follows new text until the reader scrolls up. */
-export function ChatLog({ thread, className, ...renderers }: ChatLogProps) {
+export function ChatLog({ thread, choice, className, ...renderers }: ChatLogProps) {
   const me = useMe().data
   const members = useMembers().data
   const box = useRef<HTMLDivElement>(null)
@@ -206,7 +212,7 @@ export function ChatLog({ thread, className, ...renderers }: ChatLogProps) {
               {...renderers}
             />
           ))}
-          {run && <RunNotice key={run.id} run={run} />}
+          {run && <RunNotice key={run.id} run={run} choice={choice} />}
         </div>
       </div>
       <p className="sr-only" role="status">{run?.status === 'running' ? 'Pageflow is working' : run?.status === 'waiting' ? 'Pageflow needs your confirmation' : run?.status === 'done' ? 'Reply finished' : ''}</p>

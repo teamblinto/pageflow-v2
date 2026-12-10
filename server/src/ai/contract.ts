@@ -1,4 +1,4 @@
-import type { AiConnection, AssetRef, ClaudeSignIn, CodexSignIn, ConfirmationPart, Id, MessagePart, ModelOption, ProviderId, Run, RunProgress } from '@pageflow/shared'
+import type { AiConnection, AiLimits, AssetRef, ClaudeSignIn, CodexSignIn, ConfirmationPart, Id, MessagePart, ModelOption, ProviderId, Run, RunProgress, RunUsage } from '@pageflow/shared'
 import type { z } from 'zod'
 import type { Actor } from '../http/context'
 
@@ -23,7 +23,15 @@ export interface ToolOutput {
 }
 
 /** A refusal the model should read and can act on. `ApiError` from a service is shown to it the same way. */
-export class ToolError extends Error {}
+export class ToolError extends Error {
+  constructor(
+    message: string,
+    /** What the member reads, where the message has data in it that is marked for the model. */
+    readonly shown = message,
+  ) {
+    super(message)
+  }
+}
 
 /** What a tool may use. Permissions are those of `actor`, the member who started the run. */
 export interface RunScope {
@@ -32,6 +40,8 @@ export interface RunScope {
   /** Read again for every tool call, so a removed member or a lost role takes effect at once. It has the run's `signal`, so a service can check once more before it writes. */
   readonly actor: Actor
   readonly signal: AbortSignal
+  /** Whose model works on it. */
+  readonly provider: ProviderId
   /** Remembers something this chat created, so later changes to it need no confirmation. */
   created: (ref: AssetRef) => void
   progress: (progress: RunProgress) => void
@@ -104,13 +114,13 @@ export type TurnEvent =
   | { type: 'text'; messageId: string; text: string }
   /** Something the provider does itself, such as a web search. Our own tools are reported by the queue. */
   | { type: 'activity'; id: string; label: string; detail: string; done: boolean }
+  /** What this turn has used so far, as the provider counts it. */
+  | { type: 'usage'; usage: TurnUsage }
 
-export type TurnErrorCode = 'limit' | 'signed_out' | 'wrong_billing' | 'crashed' | 'timeout' | 'max_turns' | 'resume_failed' | 'provider'
-export interface TurnUsage {
-  inputTokens?: number
-  outputTokens?: number
-  turns?: number
-}
+/** `model_limit`: only this model is used up, the others of the plan go on. */
+export type TurnErrorCode = 'limit' | 'model_limit' | 'signed_out' | 'wrong_billing' | 'crashed' | 'timeout' | 'max_turns' | 'resume_failed' | 'provider'
+/** What the provider didn't report is missing. */
+export type TurnUsage = Partial<Omit<RunUsage, 'cachedTokens'>> & { cachedTokens?: number; turns?: number }
 export type TurnOutcome = { usage?: TurnUsage } & (
   | { status: 'done' }
   | { status: 'interrupted' }
@@ -122,6 +132,8 @@ export interface TurnInput {
   tools: readonly BoundTool[]
   webSearch: boolean
   model: string
+  effort: string | null
+  fast: boolean
   maxTurns: number
   /** An empty directory of the thread's own. */
   cwd: string
@@ -137,11 +149,19 @@ export interface ProviderTurn {
   readonly done: Promise<TurnOutcome>
 }
 
+export type KnownModel = Omit<ModelOption, 'available'> & {
+  /** What the provider calls its fast mode. */
+  fastTier?: string
+}
 /** One subscription and the CLI that uses it. */
 export interface AiProvider {
   readonly id: ProviderId
   readonly name: string
-  models: () => Omit<ModelOption, 'available'>[]
+  /** The last known ones, whatever the connection is. Changes are announced with `bus.change('ai')`. */
+  models: () => KnownModel[]
+  limits: () => AiLimits
+  /** Reads models and limits again when they are older than this. Never rejects. */
+  discover: (maxAgeMs: number) => Promise<void>
   /** The last known state. Changes are announced with `bus.change('ai')`. */
   connection: () => AiConnection
   /** Asks the CLI. Called at start and after a sign-in problem. */

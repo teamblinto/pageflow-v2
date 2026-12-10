@@ -157,6 +157,7 @@ describe('restore', () => {
     const threadId = newId('th')
     t.db.insert('threads', { id: threadId, kind: 'chat', project_id: null, owner_id: t.owner.userId, title: 'Chat', provider: 'claude', provider_session_id: 'session', created_at: nowIso(), updated_at: nowIso() })
     t.db.insert('runs', { id: 'run_1', thread_id: threadId, kind: 'chat', status: 'queued', model_id: 'claude-opus', started_by: t.owner.userId, started_at: nowIso() })
+    t.db.setSetting('ai.limits.claude', {})
     t.db.setSetting('ai.connection.claude', { connection: { status: 'connected' }, retryAt: null })
     // A server that stopped cleanly would go on with the queued run.
     t.db.setSetting('meta.clean', true)
@@ -170,7 +171,7 @@ describe('restore', () => {
       expect(await s.members.invites(t.owner)).toMatchObject([{ email: 'new@pageflow.test', status: 'expired' }])
       expect(db.one<{ expires_at: string }>('SELECT expires_at FROM share_links')!.expires_at <= nowIso()).toBe(true)
       expect(db.one('SELECT provider_session_id FROM threads')).toEqual({ provider_session_id: null })
-      expect(db.setting('ai.connection.claude')).toBeUndefined()
+      for (const key of ['ai.connection.claude', 'ai.limits.claude']) expect(db.setting(key)).toBeUndefined()
       await s.lifecycle.start()
       expect(db.one('SELECT status FROM runs')).toEqual({ status: 'interrupted' })
     } finally {

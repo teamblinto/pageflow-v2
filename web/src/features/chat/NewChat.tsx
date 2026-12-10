@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { api } from '@/api'
 import { keys } from '@/api/queries'
+import { useModelChoice } from '@/chat/useModelChoice'
 import { useTitle } from '@/lib/useTitle'
 import { ChatComposer } from './ChatComposer'
 import css from './chatPage.module.css'
@@ -18,6 +19,7 @@ export function NewChat({ leading }: { leading: ReactNode }) {
   useTitle('New chat')
   const navigate = useNavigate()
   const client = useQueryClient()
+  const choice = useModelChoice(null)
   return (
     <section className={css.chat} aria-labelledby="new-chat">
       {leading && <div className={css.bar}>{leading}</div>}
@@ -25,7 +27,7 @@ export function NewChat({ leading }: { leading: ReactNode }) {
         <div className={css.welcomeInner}>
           <h1 id="new-chat">What would you like to do?</h1>
           <ChatComposer
-            threadId={null}
+            choice={choice}
             large
             placeholder="Ask a question or describe a change"
             suggestions={SUGGESTIONS}

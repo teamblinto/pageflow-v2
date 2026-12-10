@@ -77,12 +77,11 @@ export const pageContent = z.strictObject({
   variables: z.record(slotKey, line(200)),
 })
 
-const provider = z.enum(['claude', 'codex'])
 const publishInput = z.strictObject({ slug: line(MAX.slug), visibility: z.enum(['public', 'private']), noindex: z.boolean() })
 const ref = z.strictObject({ kind: z.enum(['project', 'form', 'template', 'submission']), id, label: line(300) })
 const refs = z.array(ref).max(20)
 const trashKind = z.enum(['project', 'form', 'template'])
-const modelId = line(100)
+const choice = { modelId: line(100), effort: line(30).optional(), fast: z.boolean().optional() }
 const text = line(MAX.message)
 
 export const rpc = {
@@ -112,7 +111,8 @@ export const rpc = {
   'workspace.update': def('owner', args(z.strictObject({ name: line(MAX.workspaceName), defaultPrompt: line(MAX.defaultPrompt), membersCanUseAi: z.boolean(), shareLinkDays: z.number().int().min(1).max(90) }).partial())),
 
   'ai.connections': def('member', none),
-  'ai.models': def('member', none),
+  'ai.models': def('member', args(z.boolean().optional())),
+  'ai.limits': def('member', args(z.boolean().optional())),
   'ai.usage': def('owner', none),
   'ai.startClaudeSignIn': def('reauth', none),
   'ai.completeClaudeSignIn': def('reauth', args(line(2000))),
@@ -121,7 +121,13 @@ export const rpc = {
   /** Waits up to 25 seconds, then answers null so the client asks again. */
   'ai.pollCodexSignIn': def('owner', none),
   'ai.cancelCodexSignIn': def('owner', none),
-  'ai.disconnect': def('reauth', args(provider)),
+  'ai.disconnect': def('reauth', args(id)),
+
+  'figma.get': def('member', none),
+  'figma.connect': def('member', none, 'auth'),
+  'figma.complete': def('member', args(line(4000)), 'auth'),
+  'figma.cancel': def('member', none),
+  'figma.disconnect': def('member', none),
 
   'forms.list': def('member', none),
   'forms.get': def('member', args(id)),
@@ -205,12 +211,12 @@ export const rpc = {
 
   'threads.list': def('member', none),
   'threads.get': def('member', args(id)),
-  'threads.create': def('member', args(z.strictObject({ text, refs, modelId })), 'ai'),
-  'threads.send': def('member', args(id, z.strictObject({ text, refs, modelId, fix: z.boolean().optional() })), 'ai'),
+  'threads.create': def('member', args(z.strictObject({ text, refs, ...choice })), 'ai'),
+  'threads.send': def('member', args(id, z.strictObject({ text, refs, ...choice, fix: z.boolean().optional() })), 'ai'),
   'threads.rename': def('member', args(id, line(MAX.chatTitle))),
   'threads.remove': def('member', args(id)),
   'threads.stop': def('member', args(id)),
-  'threads.continueRun': def('member', args(id), 'ai'),
+  'threads.continueRun': def('member', args(id, z.strictObject(choice).optional()), 'ai'),
   'threads.decide': def('member', args(id, z.boolean())),
 
   'search.query': def('member', args(line(MAX.search))),

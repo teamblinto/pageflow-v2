@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTemplates } from '.'
 import { call, tempDir } from '../../test/helpers'
 import { addTemplate, audited, builtWith, draftWith, files, filled, kit, ownVersion, problem, type Kit } from '../library/testkit'
+import { Lifecycle } from '../ops/lifecycle'
 import { sha256 } from '../util'
+import { sampleHash } from './samples'
 
 let t: Kit
 beforeEach(() => void (t = kit()))
@@ -149,14 +151,53 @@ describe('versions for one project', () => {
 
 describe('samples', () => {
   it('adds the templates that ship with the app once, also after one was deleted for good', async () => {
-    expect(t.templates.addSamples(t.owner.userId)).toBe(3)
+    expect(t.templates.addSamples(t.owner.userId)).toBe(1)
     const list = await t.templates.list(t.member)
-    expect(list.map((x) => x.name).sort()).toEqual(['Launch', 'Practice', 'Workshop'])
-    expect(list.every((x) => x.latest?.number === 1 && !x.hasDraft)).toBe(true)
+    expect(list).toMatchObject([{ name: 'Lead generation', hasDraft: false, latest: { number: 1 } }])
     await t.templates.remove(t.member, list[0]!.id)
     t.templates.purge(t.owner, list[0]!.id)
     expect(t.templates.addSamples(t.owner.userId)).toBe(0)
-    expect(await t.templates.list(t.member)).toHaveLength(2)
+    expect(await t.templates.list(t.member)).toEqual([])
+  })
+
+  it('moves samples that no longer ship to the Trash once, unless someone changed them', async () => {
+    const { dir, remove } = tempDir()
+    const ship = (slugs: string[], retired: string[]) => {
+      const details = (slug: string) => ({ name: slug, description: '', category: 'x' })
+      writeFileSync(join(dir, 'samples.json'), JSON.stringify(slugs.map((slug) => ({ slug, ...details(slug) }))))
+      writeFileSync(join(dir, 'retired.json'), JSON.stringify(Object.fromEntries(retired.map((slug) => [slug, sampleHash({ ...details(slug), files: blankTemplate })]))))
+      for (const slug of slugs) {
+        mkdirSync(join(dir, slug), { recursive: true })
+        for (const [name, text] of Object.entries(blankTemplate)) writeFileSync(join(dir, slug, name), text)
+      }
+    }
+    t.config.samplesDir = dir
+    const old = ['used', 'renamed', 'drafted', 'republished']
+    ship(old, [])
+    t.templates.addSamples(t.owner.userId)
+    const byName = new Map((await t.templates.list(t.member)).map((x) => [x.name, x]))
+    const [used, renamed, drafted, republished] = old.map((name) => byName.get(name)!)
+    const project = await draftWith(t, used!.latest!.id)
+    const changed = { ...blankTemplate, 'script.js': '// ours' }
+    await t.templates.updateDetails(t.member, renamed!.id, { name: 'Ours' })
+    await t.templates.saveDraft(t.member, { templateId: drafted!.id, rev: 1, files: changed })
+    await t.templates.saveDraft(t.member, { templateId: republished!.id, rev: 1, files: changed })
+    await t.templates.publishVersion(t.member, republished!.id, '')
+    const own = await t.templates.duplicate(t.member, used!.id)
+
+    ship(['new'], old)
+    const lifecycle = new Lifecycle(t.log)
+    createTemplates({ ...t, lifecycle })
+    await lifecycle.start()
+    const names = async () => (await t.templates.list(t.member)).map((x) => x.name).sort()
+    expect(await names()).toEqual(['Ours', 'drafted', 'new', 'republished', own.name].sort())
+    expect(t.templates.trashed()).toMatchObject([{ id: used!.id, label: 'used' }])
+    expect((await t.projects.get(t.member, project.id)).templateVersion?.id).toBe(used!.latest!.id)
+    // Someone who wants it back keeps it.
+    t.templates.restore(t.member, used!.id)
+    expect(t.templates.addSamples(t.owner.userId)).toBe(0)
+    expect(await names()).toContain('used')
+    remove()
   })
 
   it('adds nothing when one of them is broken', async () => {

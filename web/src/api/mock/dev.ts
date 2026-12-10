@@ -4,9 +4,11 @@ import { ApiError } from '@pageflow/shared'
 export interface DevSettings {
   latency: 'instant' | 'normal' | 'slow'
   failures: 'off' | 'some' | 'all'
+  /** What is going on with the first AI subscription. `unread`: its limits can't be read. */
+  plan: 'normal' | 'low' | 'limited' | 'expired' | 'unread'
 }
 const KEY = 'pf-dev'
-const defaults: DevSettings = { latency: 'normal', failures: 'off' }
+const defaults: DevSettings = { latency: 'normal', failures: 'off', plan: 'normal' }
 
 export function getDev(): DevSettings {
   try {

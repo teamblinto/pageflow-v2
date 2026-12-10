@@ -108,7 +108,7 @@ function closeDoors(db: Db, manifest: Manifest): void {
     db.setSetting('meta.clean', false)
     // Logins and the CLIs' own copies of a chat aren't in a backup. The copies on this machine can know more than the chat does.
     db.run('UPDATE threads SET provider_session_id = NULL')
-    db.run("DELETE FROM settings WHERE key LIKE 'ai.connection.%'")
+    db.run("DELETE FROM settings WHERE key LIKE 'ai.connection.%' OR key LIKE 'ai.models.%' OR key LIKE 'ai.limits.%'")
     new Audit(db).record(null, 'workspace.restored', null, { createdAt: manifest.createdAt })
   })
 }

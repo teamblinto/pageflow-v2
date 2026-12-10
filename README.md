@@ -22,7 +22,7 @@ npm run dev
 | Private pages and previews | http://pf.localhost:4310 |
 | Emails (nothing is really sent) | http://localhost:4325 |
 
-Three sample templates are included. For an example form, responses and two finished projects, run `npm run cli -- demo` once the owner exists.
+One template, “Lead generation”, is included. For an example form, responses and two finished projects, run `npm run cli -- demo` once the owner exists.
 
 ### As in production, with Docker
 
@@ -46,7 +46,18 @@ In Pageflow, open **Settings → AI** as the owner and choose **Connect** for Cl
 
 The login is stored in its own folder (`.pageflow/home`, or the `home` volume in Docker). Your personal `claude` and `codex` logins are never read. All members use this connection; the owner can switch that off.
 
+The model list in the chat comes from the connected account, so new models appear without an update of Pageflow. **Usage**, next to it, shows how full the conversation is, the tokens used and what is left of the plan. These are only numbers the provider reported. What it doesn’t report is shown as not reported.
+
 Codex is off by default. See [Known limits](#known-limits).
+
+## Connect Figma (optional)
+
+Each member can connect their own Figma account in **Settings → Connections**. The AI can then read designs they link to in a message. It can’t change anything in Figma. There is nothing to set up: Pageflow’s own Claude Code connects to Figma, so Figma’s page asks for access for “Claude Code”.
+
+1. Choose **Connect**, open the link and allow access within 5 minutes.
+2. The browser ends at an address that starts with `http://localhost`. If Pageflow runs on the same computer, you are done. Otherwise the page can’t open, which is expected: copy its whole address and paste it in Pageflow.
+
+This works with Claude models only, not with Codex. Your personal Claude and Figma logins are never used.
 
 ## Settings
 
@@ -111,4 +122,9 @@ Tests use a scripted AI and never a real login. `web/e2e` tests the interface wi
 
 - **Codex** stays off until its containment has been proven with a real ChatGPT login. To try it anyway, set `PAGEFLOW_CODEX=on`. In development, also run `npm install --global @openai/codex@0.175.0`.
 - **Claude’s terms** restrict sharing a personal plan with other people. Anthropic could limit the account.
+- **Plan limits:** Claude’s come from an experimental part of its SDK. A login made with `claude setup-token` can’t ask for them, so they show only after a reply that brings them. Codex’s separate limits for single models aren’t shown.
+- **Fast mode** can use paid extra usage. It is hidden for accounts that can’t use it.
+- **Codex models** are read when Codex starts. New ones appear after a restart or a new sign-in.
+- **Figma:** how much can be read depends on each member’s plan and seat. What the AI read for one member stays in the project’s conversation, which all members see. The connection uses parts of Claude’s SDK that aren’t in its public types, so an update could break it.
+- **The included template** sends its form to an https address you enter. Until then it tells visitors that nothing was sent. Its tablet and phone layouts are derived, because the design only has a desktop one.
 - One installation is one workspace on one server.

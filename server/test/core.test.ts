@@ -34,6 +34,17 @@ describe('database', () => {
     expect(() => migrate(db)).toThrow(/newer Pageflow/)
   })
 
+  it('knows which subscription older replies used', () => {
+    const { db } = database()
+    migrate(db, { migrations: migrations.filter((m) => m.version < 3) })
+    const at = new Date().toISOString()
+    db.insert('users', { id: 'u', email: 'a@b.c', name: 'A', role: 'owner', joined_at: at })
+    for (const id of ['claude-opus', 'codex-default']) db.insert('threads', { id, kind: 'chat', owner_id: 'u', title: '', created_at: at, updated_at: at })
+    for (const model of ['claude-opus', 'codex-default']) db.insert('runs', { id: model, thread_id: model, kind: 'chat', status: 'done', model_id: model, started_by: 'u', started_at: at })
+    migrate(db, { migrations: migrations.filter((m) => m.version <= 3) })
+    expect(db.all('SELECT provider, effort, fast FROM runs ORDER BY id').map((r) => ({ ...(r as object) }))).toEqual([{ provider: 'claude', effort: null, fast: 0 }, { provider: 'codex', effort: null, fast: 0 }])
+  })
+
   it('undoes a migration that fails halfway', () => {
     const { db } = database()
     migrate(db)

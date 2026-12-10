@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { api } from '@/api'
 import { useThread } from '@/api/queries'
 import { ChatLog } from '@/chat/ChatLog'
+import { useModelChoice } from '@/chat/useModelChoice'
 import { useTitle } from '@/lib/useTitle'
 import { LinkButton } from '@/ui/Button'
 import { EmptyState, Loaded, Skeleton } from '@/ui/Feedback'
@@ -20,6 +21,7 @@ export function Conversation({ threadId, leading }: { threadId: string; leading:
   const thread = missing ? undefined : query.data
   const title = thread?.title ?? (missing ? 'Chat not found' : 'Chat')
   useTitle(title)
+  const choice = useModelChoice(thread?.lastRun)
 
   // Build conversations live next to their page.
   if (thread?.projectId) return <Navigate to="/projects/$projectId" params={{ projectId: thread.projectId }} replace />
@@ -36,12 +38,11 @@ export function Conversation({ threadId, leading }: { threadId: string; leading:
         <Loaded query={query} loading={<LogSkeleton />}>
           {(data) => (
             <>
-              <ChatLog thread={data} className={css.log} renderConfirmation={(part) => <ConfirmationCard key={part.id} part={part} />} renderRevision={(part) => <RevisionLine part={part} projectId={data.projectId} />} />
+              <ChatLog thread={data} choice={choice} className={css.log} renderConfirmation={(part) => <ConfirmationCard key={part.id} part={part} />} renderRevision={(part) => <RevisionLine part={part} projectId={data.projectId} />} />
               <div className={css.dock}>
                 <ChatComposer
-                  threadId={threadId}
-                  activeRun={data.activeRun}
-                  lastModelId={data.lastRun?.modelId}
+                  thread={data}
+                  choice={choice}
                   placeholder={data.activeRun?.status === 'waiting' ? 'Answer the request to continue' : 'Reply, or type @ to mention something'}
                   send={(message) => api.threads.send(threadId, message)}
                 />

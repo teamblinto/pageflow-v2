@@ -1,4 +1,4 @@
-import type { ApiError, Run, ThreadDetail, User } from '@pageflow/shared'
+import type { AiLimits, ApiError, ModelOption, Run, ThreadDetail, User } from '@pageflow/shared'
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { api } from '@/api'
@@ -25,7 +25,9 @@ export const keys = {
   workspace: ['workspace'],
   connections: ['ai', 'connections'],
   models: ['ai', 'models'],
+  limits: ['ai', 'limits'],
   usage: ['ai', 'usage'],
+  figma: ['figma'],
   forms: ['forms', 'list'],
   form: (id: string) => ['forms', 'detail', id],
   submissions: (formId: string) => ['submissions', 'list', formId],
@@ -97,7 +99,15 @@ export const useInvites = () => useQuery({ queryKey: keys.invites, queryFn: () =
 export const useWorkspace = () => useQuery({ queryKey: keys.workspace, queryFn: () => api.workspace.get() })
 export const useConnections = () => useQuery({ queryKey: keys.connections, queryFn: () => api.ai.connections() })
 export const useModels = () => useQuery({ queryKey: keys.models, queryFn: () => api.ai.models() })
+/** The server asks the providers at most every few minutes, so asking it more often brings nothing. */
+export const useLimits = () => useQuery({ queryKey: keys.limits, queryFn: () => api.ai.limits(), staleTime: 5 * 60_000, refetchInterval: 5 * 60_000 })
+/** Asks the providers now. What is on screen stays until they answer. */
+export function useRefresh(what: 'models' | 'limits') {
+  const client = useQueryClient()
+  return useMutation<ModelOption[] | AiLimits[]>({ mutationFn: () => api.ai[what](true), onSuccess: (data) => client.setQueryData(keys[what], data) })
+}
 export const useAiUsage = (enabled = true) => useQuery({ queryKey: keys.usage, queryFn: () => api.ai.usage(), enabled })
+export const useFigma = () => useQuery({ queryKey: keys.figma, queryFn: () => api.figma.get() })
 export const useForms = () => useQuery({ queryKey: keys.forms, queryFn: () => api.forms.list() })
 export const useForm = (id: string) => useQuery({ queryKey: keys.form(id), queryFn: () => api.forms.get(id) })
 export const useSubmissions = (formId: string | null) =>

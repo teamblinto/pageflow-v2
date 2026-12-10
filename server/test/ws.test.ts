@@ -9,7 +9,7 @@ import type { Services } from '../src/services'
 import { attachWebSocket } from '../src/ws'
 import { APP, cookieFor, setup, type TestContext } from './helpers'
 
-const thread: ThreadDetail = { id: 'th_1', kind: 'chat', title: 'Private', updatedAt: '', activeRun: null, projectId: null, messages: [], lastRun: null }
+const thread: ThreadDetail = { id: 'th_1', kind: 'chat', title: 'Private', updatedAt: '', activeRun: null, projectId: null, messages: [], lastRun: null, usage: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, reported: 0, unreported: 0 } }
 let t: TestContext
 let server: Server
 let ws: ReturnType<typeof attachWebSocket>

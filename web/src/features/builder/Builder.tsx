@@ -3,9 +3,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
-import { keys, latestThread, storeSaved, useAction, useModels, useRevisions, useThread } from '@/api/queries'
+import { keys, latestThread, storeSaved, useAction, useRevisions, useThread } from '@/api/queries'
 import { useAiProblem } from '@/chat/aiProblem'
-import { usableModel } from '@/chat/Composer'
+import { useModelChoice } from '@/chat/useModelChoice'
 import { useIsMobile } from '@/lib/useMedia'
 import { Button } from '@/ui/Button'
 import { useConfirm } from '@/ui/Dialog'
@@ -33,8 +33,8 @@ export function Builder({ project }: { project: ProjectDetail }) {
   const isMobile = useIsMobile()
   const thread = useThread(project.buildThreadId)
   const revisions = useRevisions(id)
-  const block = useAiProblem('message')
-  const models = useModels().data
+  const block = useAiProblem()
+  const choice = useModelChoice(thread.data?.lastRun)
 
   const [panel, setPanel] = useState<Panel>('chat')
   /** Phones show the panel or the page. */
@@ -43,7 +43,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
   const [origin, setOrigin] = useState<{ panel: Panel; onPage: boolean }>({ panel: 'chat', onPage: false })
   const [chosenSize, setSize] = useState<PageSize | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
-  const [groups, setGroups] = useState<ReadonlySet<string>>(() => new Set(project.templateVersion?.manifest.sections.slice(0, 1).map((s) => s.key)))
+  const [groups, setGroups] = useState<ReadonlySet<string>>(() => new Set(project.templateVersion?.manifest.sections.filter((s) => !s.optional).slice(0, 1).map((s) => s.key)))
   const [target, setTarget] = useState<FieldTarget | null>(null)
   const [focused, setFocused] = useState<string | null>(null)
   const [checksChoice, setChecksOpen] = useState<boolean | null>(null)
@@ -93,10 +93,10 @@ export function Builder({ project }: { project: ProjectDetail }) {
   const focusHistory = () => requestAnimationFrame(() => (historyButton.current ?? viewSwitch.current?.querySelector<HTMLElement>('input:checked'))?.focus())
 
   // ── Actions ────────────────────────────────────────────────────────────
-  const send = useAction(async ({ text, modelId, fix = false }: { text: string; modelId: string; fix?: boolean }) => {
+  const send = useAction(async ({ text, fix }: { text: string; fix: boolean }) => {
     // The AI starts from the saved page, so it has to include what was just typed.
     await draft.flush()
-    return api.threads.send(project.buildThreadId ?? '', { text, refs: [], modelId, fix })
+    return api.threads.send(project.buildThreadId ?? '', { text, refs: [], fix, ...(await choice.resolve()) })
   }, {
     onSuccess: (next) => {
       setViewing(null)
@@ -143,9 +143,9 @@ export function Builder({ project }: { project: ProjectDetail }) {
     setViewing(null)
     focusHistory()
   }
-  const sendMessage = async (text: string, modelId: string, fix = false) => {
+  const sendMessage = async (text: string, fix = false) => {
     try {
-      await send.mutateAsync({ text, modelId, fix })
+      await send.mutateAsync({ text, fix })
       return true
     } catch {
       return false
@@ -155,7 +155,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
     const missing = project.checks.filter((c) => c.severity === 'error' && c.slot).map((c) => `- ${c.message}`)
     show('chat')
     setChecksOpen(false)
-    void sendMessage(`Fix these, using only what’s in the brief:\n${missing.join('\n')}`, usableModel(models, thread.data?.lastRun?.modelId ?? '')?.id ?? '', true)
+    void sendMessage(`Fix these, using only what’s in the brief:\n${missing.join('\n')}`, true)
   }
 
   const size = chosenSize ?? (isMobile ? 'mobile' : 'desktop')
@@ -195,7 +195,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
           )}
           {checks}
           <div className={css.chat} hidden={panel !== 'chat'}>
-            <ChatPanel project={project} thread={thread} revisions={revisions.data ?? []} block={block} busy={busy} sending={send.isPending} viewing={viewing} onSend={sendMessage} onView={view} onUndo={(rev) => restore.mutate(rev)} undoing={restore.isPending} />
+            <ChatPanel project={project} thread={thread} choice={choice} revisions={revisions.data ?? []} block={block} busy={busy} sending={send.isPending} viewing={viewing} onSend={sendMessage} onView={view} onUndo={(rev) => restore.mutate(rev)} undoing={restore.isPending} />
           </div>
           <div className={css.content} hidden={panel !== 'content'}>
             {manifest && draft.content && (

@@ -10,16 +10,16 @@ import {
   type AiConnection,
   type ApiClient,
   type ChangeEvent,
+  type FigmaConnection,
   type FormSchema,
   type Id,
   type InvitePreview,
-  type ModelOption,
   type PreviewSource,
   type TemplateFiles,
   type Topic,
   type User,
 } from '@pageflow/shared'
-import { DEFAULT_MODEL, addUserMessage, assertAiAvailable, decide, liveThread, queueRun, startBuild, startChat, startRefine, stopRun, sweep, watchThread } from './ai'
+import { addUserMessage, assertAiAvailable, buildModel, connections, decide, limits, liveThread, models, queueRun, startBuild, startChat, startRefine, stopRun, sweep, watchThread } from './ai'
 import type { Db, InviteRow, UserRow } from './db'
 import { network, pace } from './dev'
 import {
@@ -140,16 +140,11 @@ function requireReauth(db: Db): void {
   owner(db)
   if (db.reauthUntil < Date.now()) throw new ApiError('reauth_required', 'Confirm your password to continue.')
 }
-function setConnection(db: Db, connection: AiConnection): AiConnection {
-  db.connections = db.connections.map((c) => (c.provider === connection.provider ? connection : c))
-  return connection
+function setConnection(db: Db, next: Omit<AiConnection, 'name'>): AiConnection {
+  const old = db.connections.find((c) => c.provider === next.provider)
+  if (!old) throw new ApiError('not_found', 'This provider doesn’t exist.')
+  return Object.assign(old, next)
 }
-
-const MODELS: Omit<ModelOption, 'available'>[] = [
-  { id: DEFAULT_MODEL, provider: 'claude', isDefault: true, label: 'Claude Opus', description: 'Best for writing and bigger changes' },
-  { id: 'claude-sonnet', provider: 'claude', isDefault: false, label: 'Claude Sonnet', description: 'Faster, for small edits' },
-  { id: 'codex-default', provider: 'codex', isDefault: false, label: 'Codex', description: 'Uses the ChatGPT subscription' },
-]
 
 const newSchema = (title: string): FormSchema => ({
   title,
@@ -357,14 +352,9 @@ export const mockClient: ApiClient = {
   },
 
   ai: {
-    connections: () => query((db) => db.connections),
-    models: () =>
-      query((db, user) =>
-        MODELS.map((m) => ({
-          ...m,
-          available: (user.role === 'owner' || db.workspace.membersCanUseAi) && db.connections.some((c) => c.provider === m.provider && c.status === 'connected'),
-        })),
-      ),
+    connections: () => query(connections),
+    models: () => query((db, user) => models(db, user.id)),
+    limits: () => query(limits),
     usage: () =>
       query((db) => {
         owner(db)
@@ -412,6 +402,20 @@ export const mockClient: ApiClient = {
         requireReauth(db)
         setConnection(db, { provider, status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null })
       }, ev('ai')),
+  },
+
+  figma: {
+    get: () => query((db, user) => db.figma?.[user.id] ?? { status: 'disconnected', account: null, connectedAt: null }),
+    connect: () => query(() => ({ url: 'https://www.figma.com/' })),
+    // There is no Figma to come back from, so any address works.
+    complete: () =>
+      mutate((db, user) => {
+        const connection: FigmaConnection = { status: 'connected', account: user.email, connectedAt: nowIso() }
+        db.figma = { ...db.figma, [user.id]: connection }
+        return connection
+      }, ev('figma')),
+    cancel: () => query(() => undefined),
+    disconnect: () => mutate((db, user) => void delete db.figma?.[user.id], ev('figma')),
   },
 
   forms: {
@@ -667,12 +671,13 @@ export const mockClient: ApiClient = {
         if (row.status !== 'draft') return { detail: projectDetail(db, row), run: null }
         if (!row.templateVersionId) throw new ApiError('invalid', 'Choose a template first.')
         if (!row.brief.prompt.trim()) throw invalid({ prompt: 'Describe what you want to build.' })
-        assertAiAvailable(db, user.id, DEFAULT_MODEL)
+        const modelId = buildModel(db, user.id)
+        assertAiAvailable(db, user.id, modelId)
         const threadId = uid('th')
         db.threads.push({ id: threadId, kind: 'build', title: row.name, projectId: id, ownerId: user.id, updatedAt: nowIso() })
         addUserMessage(db, threadId, user.id, row.brief.prompt, [])
         Object.assign(row, { status: 'building', buildThreadId: threadId, updatedAt: nowIso(), updatedBy: user.id })
-        const queued = queueRun(db, threadId, user.id, DEFAULT_MODEL, 'build')
+        const queued = queueRun(db, threadId, user.id, { modelId }, 'build')
         return { detail: projectDetail(db, row), run: queued }
       }, ev('projects', id))
       if (run) startBuild(run, id)
@@ -780,24 +785,24 @@ export const mockClient: ApiClient = {
       return liveThread(id) ?? stored
     },
     watch: watchThread,
-    async create({ text, refs, modelId }) {
+    async create({ text, refs, ...choice }) {
       const { detail, run } = await mutate((db, user) => {
-        assertAiAvailable(db, user.id, modelId)
+        assertAiAvailable(db, user.id, choice.modelId)
         const id = uid('th')
         const title = text.replace(/\s+/g, ' ').trim()
         db.threads.push({ id, kind: 'chat', title: title.length > 48 ? `${title.slice(0, 47).trimEnd()}…` : title, projectId: null, ownerId: user.id, updatedAt: nowIso() })
         addUserMessage(db, id, user.id, text, refs)
-        const queued = queueRun(db, id, user.id, modelId, 'chat')
+        const queued = queueRun(db, id, user.id, choice, 'chat')
         return { detail: threadDetail(db, getThread(db, id, user)), run: queued }
       }, ev('threads'))
       startChat(run, text, refs)
       return detail
     },
-    async send(threadId, { text, refs, modelId, fix = false }) {
+    async send(threadId, { text, refs, fix = false, ...choice }) {
       const { detail, run, projectId } = await mutate((db, user) => {
-        assertAiAvailable(db, user.id, modelId)
+        assertAiAvailable(db, user.id, choice.modelId)
         const thread = getThread(db, threadId, user)
-        const queued = queueRun(db, threadId, user.id, modelId, !thread.projectId ? 'chat' : fix ? 'fix' : 'change')
+        const queued = queueRun(db, threadId, user.id, choice, !thread.projectId ? 'chat' : fix ? 'fix' : 'change')
         addUserMessage(db, threadId, user.id, text, refs)
         return { detail: threadDetail(db, thread), run: queued, projectId: thread.projectId }
       }, ev('threads', threadId))
@@ -814,13 +819,14 @@ export const mockClient: ApiClient = {
         db.runs = db.runs.filter((r) => r.threadId !== id)
       }, ev('threads', id)),
     stop: stopRun,
-    async continueRun(runId) {
+    async continueRun(runId, choice) {
       const next = await mutate((db, user) => {
         const old = db.runs.find((r) => r.id === runId)
         const thread = old && getThread(db, old.threadId, user)
         if (!old || !thread) throw new ApiError('not_found', 'This reply doesn’t exist.')
-        assertAiAvailable(db, user.id, old.modelId)
-        const run = queueRun(db, thread.id, user.id, old.modelId, old.kind)
+        const using = choice ?? { modelId: old.modelId, ...(old.effort && { effort: old.effort }), fast: old.fast }
+        assertAiAvailable(db, user.id, using.modelId)
+        const run = queueRun(db, thread.id, user.id, using, old.kind)
         const last = db.messages.filter((m) => m.threadId === thread.id && m.role === 'user').at(-1)
         const text = last?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') ?? ''
         const project = db.projects.find((p) => p.id === thread.projectId)

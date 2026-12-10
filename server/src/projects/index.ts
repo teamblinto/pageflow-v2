@@ -8,7 +8,7 @@ import type { Projects, Services, WriteContent } from '../services'
 import { adaptTo } from '../templates/fit'
 import { copyVersion, purgeUnusedTemplates } from '../templates/versions'
 import { newId, nowIso } from '../util'
-import { briefOf, checksOf, contentOf, findProject, listSummaries, liveProject, summaryOf, type ProjectRow } from './rows'
+import { briefOf, checksOf, contentOf, findProject, linkAuthors, listSummaries, liveProject, storedBrief, summaryOf, type ProjectRow } from './rows'
 import { assertUsable, nameFromPrompt, saveDraft } from './setup'
 import { BROWSER, settled, writeRevision } from './writer'
 
@@ -109,7 +109,7 @@ export function createProjects(s: Services): Projects {
           name: nameFromPrompt(db, text),
           status: 'draft',
           step: 'brief',
-          brief: JSON.stringify({ prompt: text, formId: null, submissionId: null, answers: [] }),
+          brief: JSON.stringify({ prompt: text, formId: null, submissionId: null, answers: [], linkAuthors: prompt.trim() ? linkAuthors(text, actor, null) : {} }),
           rev: 0,
           draft_rev: 1,
           checks: '[]',
@@ -121,7 +121,7 @@ export function createProjects(s: Services): Projects {
         bus.change('projects', id)
         return detail(id)
       }),
-    updateDraft: (actor, { projectId, rev, patch }) => change(projectId, (row) => saveDraft(db, actor.userId, row, rev, patch)),
+    updateDraft: (actor, { projectId, rev, patch }) => change(projectId, (row) => saveDraft(db, actor, row, rev, patch)),
     confirmBuild: (actor, id) =>
       db.tx(() => {
         const row = liveProject(db, id)
@@ -153,7 +153,7 @@ export function createProjects(s: Services): Projects {
           name: copyName(source.name),
           status: isDraft ? 'draft' : 'needs_attention',
           step: source.step,
-          brief: JSON.stringify(briefOf(source)),
+          brief: JSON.stringify(storedBrief(source)),
           submission_id: source.submission_id,
           rev: 0,
           draft_rev: 1,

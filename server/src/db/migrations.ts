@@ -324,4 +324,15 @@ DROP INDEX submissions_form;
 CREATE INDEX submissions_list ON submissions (form_id, created_at, id, form_version_id, label);
 `,
   },
+  {
+    version: 3,
+    name: 'models from the providers',
+    sql: `
+-- The list of models changes. Which subscription a run used doesn't.
+ALTER TABLE runs ADD COLUMN provider TEXT;
+ALTER TABLE runs ADD COLUMN effort TEXT;
+ALTER TABLE runs ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+UPDATE runs SET provider = CASE WHEN model_id LIKE 'codex%' THEN 'codex' ELSE 'claude' END;
+`,
+  },
 ]

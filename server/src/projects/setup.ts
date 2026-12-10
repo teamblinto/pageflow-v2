@@ -1,10 +1,11 @@
 import { answersToBrief, ApiError, type Answers, type FormSchema, type Id, type ProjectBrief, type ProjectDraftPatch } from '@pageflow/shared'
 import type { Db } from '../db'
+import type { Actor } from '../http/context'
 import { invalid } from '../http/errors'
 import { cutAtWord, shortName } from '../library/common'
 import { workspaceSettings } from '../members/settings'
 import { nowIso } from '../util'
-import { briefOf, type ProjectRow } from './rows'
+import { linkAuthors, storedBrief, type ProjectRow } from './rows'
 
 const UNTITLED = 'Untitled project'
 /** After a word of four letters, so that “Dr. Novak” stays whole. */
@@ -46,13 +47,13 @@ const findSubmission = (db: Db, id: Id) =>
     id,
   )
 
-export function saveDraft(db: Db, userId: Id, row: ProjectRow, rev: number, patch: ProjectDraftPatch): void {
+export function saveDraft(db: Db, actor: Actor, row: ProjectRow, rev: number, patch: ProjectDraftPatch): void {
   if (row.status !== 'draft') throw new ApiError('conflict', 'This project has already been built.')
   if (row.draft_rev !== rev) throw new ApiError('conflict', 'Someone else changed this project while you were editing.')
-  const brief = briefOf(row)
+  const brief = storedBrief(row)
   const name = patch.name === undefined ? row.name : patch.name.trim()
   const isAutomatic = !name || (patch.name === undefined && [UNTITLED, automaticName(db, brief)].includes(name))
-  if (patch.prompt !== undefined) brief.prompt = patch.prompt
+  if (patch.prompt !== undefined) Object.assign(brief, { prompt: patch.prompt, linkAuthors: linkAuthors(patch.prompt, actor, brief) })
   if (patch.formId !== undefined && patch.formId !== brief.formId) {
     if (patch.formId !== null && !db.one('SELECT 1 FROM forms WHERE id = ? AND deleted_at IS NULL', patch.formId)) throw invalid({ formId: 'This form doesn’t exist or was deleted.' })
     brief.formId = patch.formId
@@ -74,6 +75,6 @@ export function saveDraft(db: Db, userId: Id, row: ProjectRow, rev: number, patc
   if (versionId !== null && versionId !== row.template_version_id) assertUsable(db, row.id, versionId)
   db.run(
     'UPDATE projects SET name = ?, step = ?, brief = ?, submission_id = ?, template_version_id = ?, draft_rev = draft_rev + 1, updated_by = ?, updated_at = ? WHERE id = ?',
-    isAutomatic ? automaticName(db, brief) : name, patch.step ?? row.step, JSON.stringify(brief), brief.submissionId, versionId, userId, nowIso(), row.id,
+    isAutomatic ? automaticName(db, brief) : name, patch.step ?? row.step, JSON.stringify(brief), brief.submissionId, versionId, actor.userId, nowIso(), row.id,
   )
 }

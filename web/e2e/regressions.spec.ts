@@ -39,7 +39,9 @@ test('adding a link keeps the selected words and explains a bad address', async 
 test('undo puts back one item and keeps later edits; the top bar stays', async ({ page }) => {
   await content(page, '/projects/prj_harbour')
   await page.locator('summary').evaluateAll((all) => all.forEach((s) => ((s.parentElement as HTMLDetailsElement).open = true)))
-  const list = page.locator('fieldset', { has: page.locator(':scope > ol') }).filter({ has: page.getByRole('button', { name: /^Remove .*/, disabled: false }) }).last()
+  // By position: a list at its minimum can't lose another item, so it would no longer match.
+  const lists = page.locator('fieldset', { has: page.locator(':scope > ol') })
+  const list = lists.nth(await lists.evaluateAll((all) => all.findLastIndex((l) => l.querySelector('button[aria-label^="Remove"]:enabled'))))
   const items = list.locator('ol > li')
   const count = await items.count()
   const field = (n: number) => items.nth(n).locator('input:not([type="file"]), textarea').first()
@@ -56,7 +58,7 @@ test('undo puts back one item and keeps later edits; the top bar stays', async (
 })
 
 test('the template editor reopens with the text that was just saved', async ({ page }) => {
-  await open(page, '/templates/tpl_studio')
+  await open(page, '/templates/tpl_leadgen')
   const edit = page.getByRole('link', { name: /edit/i }).first()
   for (const word of ['alpha', 'beta']) {
     await edit.click()
@@ -65,16 +67,16 @@ test('the template editor reopens with the text that was just saved', async ({ p
     await page.keyboard.press('ControlOrMeta+Home')
     await page.keyboard.type(`<!-- ${word} -->`)
     await page.getByRole('link', { name: /^Back to/ }).click()
-    await expect(page).toHaveURL(/tpl_studio$/)
+    await expect(page).toHaveURL(/tpl_leadgen$/)
   }
   await edit.click()
   await expect(page.getByRole('textbox', { name: 'HTML code' })).toContainText('<!-- beta --><!-- alpha -->')
 })
 
 test('two people editing one template choose which version stays', async ({ page, context }) => {
-  await open(page, '/templates/tpl_launch/edit')
+  await open(page, '/templates/tpl_leadgen/edit')
   const other = await context.newPage()
-  await other.goto('/templates/tpl_launch/edit')
+  await other.goto('/templates/tpl_leadgen/edit')
   const type = async (p: Page, word: string) => {
     await p.getByRole('textbox', { name: 'HTML code' }).click()
     await p.keyboard.press('ControlOrMeta+Home')
@@ -151,7 +153,7 @@ test('a setup link creates the owner', async ({ page }) => {
 
 test('two people can fill in one brief', async ({ page, context }) => {
   await open(page, '/projects/prj_wren/setup?step=template')
-  await page.getByRole('radio', { name: /Practice/ }).check()
+  await page.getByRole('radio', { name: /Lead generation/ }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
   const other = await context.newPage()
   await other.goto('/projects/prj_wren/setup?step=review')
@@ -229,7 +231,7 @@ test('Stop in a second tab ends the work in the first', async ({ page, context }
 
 test.describe('200% text on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
-  for (const path of ['/', '/chat', '/projects/prj_wren/setup?step=brief', '/projects/prj_wren/setup?step=review', '/templates/tpl_clinic/edit', '/projects/prj_harbour'])
+  for (const path of ['/', '/chat', '/projects/prj_wren/setup?step=brief', '/projects/prj_wren/setup?step=review', '/templates/tpl_leadgen/edit', '/projects/prj_harbour'])
     test(path, async ({ page }) => {
       await open(page, path)
       await page.addStyleTag({ content: 'html{font-size:200% !important}' })
@@ -248,7 +250,7 @@ test.describe('200% text on a phone', () => {
 })
 
 test('a message shown while a dialog closes doesn’t take the app down', async ({ page }) => {
-  await open(page, '/templates/tpl_studio')
+  await open(page, '/templates/tpl_leadgen')
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByText('Edit details').click()
   const details = page.getByRole('dialog', { name: 'Template details' })
@@ -313,7 +315,7 @@ for (const width of [1440, 390])
       const cells = (text: string) => `| ${Array.from({ length: 8 }, (_, i) => `${text} ${i}`).join(' | ')} |`
       const code = `<main>\n${'  <p>A line of the page</p>\n'.repeat(60)}</main>`
       const details = [{ label: 'Name', before: 'Studio', value: 'Studio two' }, { label: 'index.html', before: code, value: `${code}<script src="https://cdn.example.com/${'a'.repeat(300)}.js"></script>` }]
-      const target = { kind: 'template', id: 'tpl_studio', label: 'Studio' }
+      const target = { kind: 'template', id: 'tpl_leadgen', label: 'Studio' }
       const parts = [
         { type: 'tool', id: 'once', label: 'Created a share link', detail: '', status: 'done', target: null, once: `https://pages.example.com/share/${'x'.repeat(60)}` },
         { type: 'text', text: `## What I found\n\nSee [the guide](https://example.com/guide).\n\n${cells('Column')}\n${'| --- '.repeat(8)}|\n${cells('A longer value')}\n\n1. One\n2. Two` },

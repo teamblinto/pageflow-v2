@@ -2,6 +2,7 @@ import { blankTemplate, conformsToTemplate, fillTemplate, readTemplate, validate
 import { describe, expect, it, vi } from 'vitest'
 import { api } from '@/api'
 import { planEdit } from './aiEdit'
+import { setDev } from './dev'
 import { sampleTemplates } from './templates'
 
 const signIn = (who = 'maya') => api.auth.signIn({ email: `${who}@fieldnote.example`, password: 'pageflow' })
@@ -99,6 +100,30 @@ describe('AI requests', () => {
     await api.threads.continueRun(stopped.lastRun!.id)
     await settled(thread)
     expect((await api.projects.revisions(copy.id)).map((r) => r.kind)).toEqual(['request', 'copy'])
+  })
+  it('uses what the model offers, counts what each reply used, and goes on with another model', async () => {
+    await signIn()
+    const created = await api.threads.create({ text: 'Hello', refs: [], modelId: 'claude-opus', effort: 'low', fast: true })
+    expect(created.lastRun).toMatchObject({ modelId: 'claude-opus', effort: 'low', fast: true, usage: null })
+    expect(created.usage).toMatchObject({ reported: 0, unreported: 0 })
+    const first = await settled(created.id)
+    expect(first.usage).toMatchObject({ reported: 1, outputTokens: first.lastRun!.usage!.outputTokens })
+    const sent = await api.threads.send(created.id, { text: 'And again', refs: [], modelId: 'a-model-that-is-gone', effort: 'odd' })
+    expect(sent.lastRun).toMatchObject({ modelId: 'claude-opus', effort: 'high', fast: false })
+    await api.threads.stop(sent.lastRun!.id)
+    await settled(created.id)
+    await api.threads.continueRun(sent.lastRun!.id, { modelId: 'claude-sonnet' })
+    const last = await settled(created.id)
+    expect(last.lastRun).toMatchObject({ modelId: 'claude-sonnet', effort: 'medium' })
+    expect(last.lastRun!.usage!.context!.used).toBeGreaterThan(first.lastRun!.usage!.context!.used)
+  })
+  it('can show a plan that is used up', async () => {
+    await signIn()
+    setDev({ plan: 'limited' })
+    expect((await api.ai.connections())[0]).toMatchObject({ name: 'Claude', status: 'limited' })
+    expect((await api.ai.limits())[0]?.windows[0]).toMatchObject({ usedPercent: 100 })
+    expect((await api.ai.models()).some((m) => m.available)).toBe(false)
+    await expect(api.threads.create({ text: 'Hi', refs: [], modelId: 'claude-opus' })).rejects.toMatchObject({ code: 'ai_limit' })
   })
   it('understands its own suggestion for every optional section', () => {
     for (const { files } of sampleTemplates) {

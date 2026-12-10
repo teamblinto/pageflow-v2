@@ -188,6 +188,7 @@ export function createHttpClient(): ApiClient {
       },
       waitForCodexSignIn: waitForCodex,
     }),
+    figma: group('figma', {}),
     forms: group('forms', {}),
     publicForms: group('publicForms', {
       upload: async (publicId, file) => (await upload(`/api/upload/form/${encodeURIComponent(publicId)}`, file)) as FileAnswer,

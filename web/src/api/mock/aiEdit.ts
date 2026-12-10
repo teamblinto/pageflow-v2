@@ -44,12 +44,14 @@ export function planEdit(manifest: SlotManifest, content: PageContent, text: str
   }
 
   // Anything structural belongs to the template.
-  if (/\b(pricing|price) (table|section)|contact form|\bmap\b|video|gallery|carousel|slider|chat ?bot|new section|two columns|move .+ (above|below|up|down)|font\b/.test(ask))
+  if (/\b(pricing|price) (table|section)|\bmap\b|video|gallery|carousel|slider|chat ?bot|new section|two columns|move .+ (above|below|up|down)|font\b/.test(ask))
     return say(
       'This template doesn’t have a place for that, and I can only change its content. You can choose another template, or create a version of this one just for this project.',
     )
 
-  const section = manifest.sections.find((s) => ask.includes(s.key) || ask.includes(s.label.toLowerCase()) || (s.key === 'faq' && /questions?|faq/.test(ask)) || (s.key === 'proof' && /numbers|stats/.test(ask)) || (s.key === 'testimonial' && /quote|review/.test(ask)))
+  // One label can contain another's words, so the longest one counts.
+  const named = manifest.sections.filter((s) => ask.includes(s.label.toLowerCase())).sort((a, b) => b.label.length - a.label.length)[0]
+  const section = named ?? manifest.sections.find((s) => ask.includes(s.key) || (s.key === 'faq' && /questions?|faq/.test(ask)) || (s.key === 'testimonial' && /quote|review/.test(ask)))
   if (section && /\b(remove|hide|delete|drop|take out|without)\b/.test(ask)) {
     if (!section.optional) return say(`“${section.label}” is a fixed part of this template, so it can’t be hidden. I can rewrite it instead.`)
     if (content.hiddenSections.includes(section.key)) return say(`“${section.label}” is already hidden.`)

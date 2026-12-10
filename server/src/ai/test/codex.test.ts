@@ -9,6 +9,7 @@ import { createPolicy, EgressProxy } from '../../egress'
 import { silentLogger } from '../../log'
 import type { CliProvider } from '../cleanup'
 import { createCodex } from '../codex'
+import { codexLimits, codexModels, mergeLimits } from '../codex/account'
 import { chatGptLogin } from '../codex/auth'
 import { CODEX_VERSION, lockCatalog, serverArgs } from '../codex/config'
 import { codexFailure } from '../codex/turn'
@@ -36,7 +37,7 @@ function begin(prompt: string, o: Partial<TurnInput> = {}) {
   const events: TurnEvent[] = []
   const cwd = join(t.config.homeDir, 'runs', 'th_test')
   mkdirSync(cwd, { recursive: true })
-  const turn = codex.startTurn({ prompt, system: 'You are a test.', tools: [tool], webSearch: false, model: 'codex-default', maxTurns: 20, cwd, resumeSessionId: null, onEvent: (e) => events.push(e), ...o })
+  const turn = codex.startTurn({ prompt, system: 'You are a test.', tools: [tool], webSearch: false, model: 'codex-default', effort: null, fast: false, maxTurns: 20, cwd, resumeSessionId: null, onEvent: (e) => events.push(e), ...o })
   return { turn, events }
 }
 async function play(prompt: string, o: Partial<TurnInput> = {}) {
@@ -116,7 +117,7 @@ describe('with a stand-in for Codex', () => {
 
   test('a turn with a tool, and the next one in the same conversation', async () => {
     const first = await play('hello', { webSearch: true })
-    expect(first).toMatchObject({ outcome: { status: 'done', usage: { inputTokens: 10, outputTokens: 5, turns: 1 } }, text: 'Let me look. It says two.' })
+    expect(first).toMatchObject({ outcome: { status: 'done', usage: { inputTokens: 10, cachedTokens: 4, outputTokens: 5, turns: 1, context: { used: 15, max: 1000 } } }, text: 'Let me look. It says two.' })
     expect(called).toEqual([{ n: 2 }])
     expect(read('thread.json')).toMatchObject({ model: 'gpt-test', approvalPolicy: 'never', sandbox: 'read-only', environments: [], developerInstructions: 'You are a test.\n\nYou can’t search the web here.', dynamicTools: [{ type: 'function', name: 'read' }] })
     expect(read('turn.json')).toMatchObject({ approvalPolicy: 'never', environments: [] })
@@ -154,6 +155,39 @@ describe('with a stand-in for Codex', () => {
     expect((await play('signed out')).outcome).toMatchObject({ error: { code: 'signed_out' } })
     expect(codex.connection()).toMatchObject({ status: 'expired', account: 'owner@example.com' })
   })
+  test('a model with an allowance of its own doesn’t close the others', async () => {
+    writeFileSync(file('auth.json'), JSON.stringify(signedIn))
+    await codex.refresh()
+    const first = await play('hello')
+    // The refused request reports the numbers of the one before it once more.
+    expect((await play('model limit', { resumeSessionId: first.session })).outcome).toEqual({ status: 'failed', error: { code: 'model_limit', message: 'You’ve hit your usage limit.' } })
+    expect(codex.connection().status).toBe('connected')
+  })
+  test('models and limits of the account, and what a turn is asked for', async () => {
+    expect(codex.models()).toMatchObject([{ id: 'codex-default' }])
+    writeFileSync(file('auth.json'), JSON.stringify(signedIn))
+    await codex.refresh()
+    await codex.discover(60_000)
+    expect(codex.models().map((m) => [m.id, m.label, m.isDefault, m.alias])).toEqual([['gpt-other', 'gpt-other', false, undefined], ['gpt-test', 'Test', true, 'codex-default']])
+    expect(codex.limits()).toMatchObject({ windows: [{ id: 'primary', label: 'Session', usedPercent: 12 }, { id: 'secondary', label: 'Weekly', usedPercent: 34 }], problem: null })
+    await play('hello', { model: 'gpt-test', effort: 'high', fast: true })
+    expect(read('turn.json')).toMatchObject({ model: 'gpt-test', effort: 'high', serviceTierForTurn: 'priority' })
+    // The next turn of a conversation would keep the speed of the last one.
+    await play('hello', { model: 'gpt-test', effort: 'low' })
+    expect(read('turn.json')).toMatchObject({ effort: 'low', serviceTierForTurn: 'default' })
+    await play('hello', { model: 'gpt-other' })
+    for (const key of ['effort', 'serviceTierForTurn']) expect(read('turn.json')).not.toHaveProperty(key)
+  })
+  test('what Codex says about models and limits', () => {
+    const row = { model: 'gpt-9', displayName: 'GPT-9', description: 'Best', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'ultra' }], defaultReasoningEffort: 'medium', serviceTiers: [{ id: 'flex', name: 'Flex' }, { id: 'priority', name: 'Fast' }] }
+    expect(codexModels([row, row, { ...row, model: 'secret', hidden: true }, null])).toEqual([{ id: 'gpt-9', provider: 'codex', label: 'GPT-9', description: 'Best', isDefault: true, efforts: ['low', 'medium'], defaultEffort: 'medium', fastMode: true, more: false, fastTier: 'priority', alias: 'codex-default' }])
+    const known = { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 1893456000 }, secondary: { usedPercent: 20, windowDurationMins: 43200 }, rateLimitReachedType: 'x' }
+    const merged = mergeLimits(known, { primary: { usedPercent: 11, windowDurationMins: 300 }, secondary: null })
+    expect(merged).toEqual({ ...known, primary: { usedPercent: 11, windowDurationMins: 300 }, rateLimitReachedType: null })
+    expect(codexLimits(known).map((w) => [w.label, w.usedPercent, w.resetsAt])).toEqual([['Session', 10, '2030-01-01T00:00:00.000Z'], ['Monthly', 20, null]])
+    expect(codexLimits({ individualLimit: { limit: '50', remainingPercent: 40 } })).toMatchObject([{ label: 'Monthly spend', usedPercent: 60 }])
+    expect(codexLimits({ individualLimit: { limit: 'unlimited', remainingPercent: 40 } })).toEqual([])
+  })
   test('stopping one turn leaves the others alone', async () => {
     const other = begin('hang')
     for (const how of ['interrupt', 'kill'] as const) {
@@ -190,7 +224,7 @@ describe('with a stand-in for Codex', () => {
     expect(codexFailure({ message: 'x', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } }, {})).toMatchObject({ code: 'signed_out' })
     expect(codexFailure({ message: 'Bad gateway', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 502 } } }, {})).toEqual({ code: 'provider', message: 'Bad gateway' })
     const both = { primary: { usedPercent: 100, resetsAt: 1_800_000_000 }, secondary: { usedPercent: 100, resetsAt: 1_900_000_000 } }
-    expect(codexFailure({ codexErrorInfo: 'usageLimitExceeded' }, both)).toMatchObject({ code: 'limit', resetsAt: new Date(1_900_000_000_000).toISOString() })
+    expect(codexFailure({ codexErrorInfo: 'usageLimitExceeded' }, { codex: both, codex_spark: both })).toMatchObject({ code: 'limit', resetsAt: new Date(1_900_000_000_000).toISOString() })
     expect(chatGptLogin({ type: 'chatgpt', email: null, planType: 'new' })).toEqual({ account: null, plan: 'ChatGPT' })
     for (const type of ['apiKey', 'amazonBedrock', 'gcp', undefined]) expect(chatGptLogin({ type })).toBeNull()
     for (const raw of [null, {}, { models: [] }, { models: [{ name: 'x' }] }]) expect(() => lockCatalog(raw)).toThrow()
@@ -266,6 +300,22 @@ describe.skipIf(installed !== CODEX_VERSION)(`the real Codex${installed === CODE
     expect((await play('More', { resumeSessionId: first.session })).outcome).toMatchObject({ error: { code: 'resume_failed' } })
   })
 
+  test('lists its models and takes an effort', async () => {
+    await begins([[{ text: 'Fine.' }]])
+    // Only the login is missing, and the list doesn't need one.
+    new ConnectionState('codex', t, 'Codex').connect({ account: null, plan: null })
+    await codex.discover(0)
+    const model = codex.models().find((m) => m.isDefault)
+    expect(model).toMatchObject({ alias: 'codex-default', label: expect.stringMatching(/\S/) as string })
+    expect(model?.efforts).toContain(model?.defaultEffort)
+    expect(model?.efforts).not.toContain('ultra')
+    expect(codex.limits()).toMatchObject({ windows: [], problem: 'failed' })
+    const effort = model!.efforts.find((e) => e !== model!.defaultEffort)!
+    expect(await play('hello', { model: model!.id, effort, fast: model!.fastMode })).toMatchObject({ outcome: { status: 'done', usage: { context: { used: 18, max: expect.any(Number) as number } } }, text: 'Fine.' })
+    expect(api.seen[0]?.model).toBe(model!.id)
+    expect((JSON.parse(api.seen[0]!.raw) as { reasoning: { effort: string } }).reasoning.effort).toBe(effort)
+  })
+
   test('can be stopped', async () => {
     await begins([['hang']])
     const { turn } = begin('hello')
@@ -283,7 +333,7 @@ describe.skipIf(installed !== CODEX_VERSION)(`the real Codex${installed === CODE
     const port = await new Promise<number>((resolve) => wall.listen(0, '127.0.0.1', () => resolve((wall.address() as net.AddressInfo).port)))
     const proxy = new EgressProxy({ policy: createPolicy(t.config), log: silentLogger, resolver: () => Promise.resolve(['1.1.1.1']), dial: ({ host }) => (asked.add(host), net.connect(port, '127.0.0.1')) })
     codex = createCodex(t, proxy)
-    new ConnectionState('codex', t).connect({ account: 'owner@example.com', plan: 'ChatGPT Plus' })
+    new ConnectionState('codex', t, 'Codex').connect({ account: 'owner@example.com', plan: 'ChatGPT Plus' })
     expect(await codex.refresh()).toMatchObject({ status: 'expired' })
     await expect(codex.codex!.start()).rejects.toMatchObject({ code: 'ai_unavailable' })
     expect([...asked]).toContain('auth.openai.com')

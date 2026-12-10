@@ -69,8 +69,8 @@ describe('templates are self-contained', () => {
     const css = `/* https://x.test url(a.png)\n   @import "x" */ d{background:image-set("data:image/png;base64,AA==" type("image/png") 1x)} a{background:url("${svg}");mask:url(#m)} b{background:url(data:image/png;base64,AA==)} c::before{content:'\\201C'}`
     expect(errors(page(body, { css }))).toEqual([])
   })
-  it.each(['clinic', 'studio', 'launch'])('accepts the %s sample', (name) => {
-    const file = (f: string) => readFileSync(join(import.meta.dirname, '../../shared/templates', name, f), 'utf8')
+  it('accepts the sample that ships', () => {
+    const file = (f: string) => readFileSync(join(import.meta.dirname, '../../shared/templates/leadgen', f), 'utf8')
     expect(validateTemplate({ 'index.html': file('index.html'), 'styles.css': file('styles.css'), 'script.js': file('script.js') })).toEqual([])
   })
 })
@@ -83,6 +83,11 @@ it('lets a page choose where its form goes', () => {
   expect(validateContent(manifest, content)).toEqual([])
   expect(renderPublished(files, content, '/x/')).toContain('action="https://forms.test/1"')
   expect(conformsToTemplate(fillTemplate(files, content), files, content)).toBe(true)
+})
+
+it('wants a headline of its own also below an optional bar', () => {
+  const { manifest, sample } = readTemplate(page('<p data-pf-section="bar" data-pf-optional data-pf-text="bar.text">News</p><section data-pf-section="hero"><h1 data-pf-text="hero.title">Headline</h1></section>')['index.html'])
+  expect(checkPage(manifest, sample, { ...sample, hiddenSections: ['bar'] }).map((c) => c.slot)).toContain('hero.title')
 })
 
 describe('lists', () => {

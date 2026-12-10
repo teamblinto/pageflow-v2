@@ -231,9 +231,9 @@ describe('session', () => {
 })
 
 describe('live threads', () => {
-  const run: Run = { id: 'r1', threadId: 't1', kind: 'chat', status: 'running', modelId: 'm', startedBy: 'u_1', startedAt: '', finishedAt: null, progress: null, error: null }
+  const run: Run = { id: 'r1', threadId: 't1', kind: 'chat', status: 'running', modelId: 'm', effort: null, fast: false, usage: null, startedBy: 'u_1', startedAt: '', finishedAt: null, progress: null, error: null }
   const message = (id: string, text: string): Message => ({ id, threadId: 't1', role: 'assistant', authorId: null, refs: [], parts: [{ type: 'text', text }], createdAt: '', runId: 'r1' })
-  const thread = (...messages: Message[]): ThreadDetail => ({ id: 't1', kind: 'chat', title: 'T', updatedAt: '', projectId: null, messages, activeRun: run, lastRun: run })
+  const thread = (...messages: Message[]): ThreadDetail => ({ id: 't1', kind: 'chat', title: 'T', updatedAt: '', projectId: null, messages, activeRun: run, lastRun: run, usage: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, reported: 0, unreported: 0 } })
   const texts = (t: ThreadDetail | undefined) => t?.messages.map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(''))
   let seen: ThreadDetail[]
   beforeEach(() => void (seen = []))
@@ -264,7 +264,7 @@ describe('live threads', () => {
     expect(second).not.toBe(first)
     second.open()
     expect(second.sent).toEqual(['{"t":"watch","threadId":"t1"}'])
-    expect(new Set(topics())).toEqual(new Set(['session', 'members', 'workspace', 'ai', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']))
+    expect(new Set(topics())).toEqual(new Set(['session', 'members', 'workspace', 'ai', 'figma', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']))
     // Written while the connection was down.
     second.say({ t: 'thread', thread: thread(message('a', 'one'), message('b', 'two'), message('c', 'thr')) })
     second.say({ t: 'live', threadId: 't1', message: message('c', 'three'), run })

@@ -129,6 +129,26 @@
   font-size: var(--text-sm);
 }
 
+.limits {
+  max-width: 24rem;
+  margin-top: var(--s3);
+}
+/* The button belongs to the name, not to the middle of the meters. */
+.row:has(> .rowMain > .limits) {
+  align-items: flex-start;
+}
+.limits h4 {
+  font-size: var(--text-sm);
+}
+
+.notes {
+  display: grid;
+  gap: var(--s2);
+  max-width: 60ch;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
 .table {
   width: 100%;
   border-block: 1px solid var(--line);

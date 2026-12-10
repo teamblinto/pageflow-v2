@@ -19,6 +19,8 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'ai.saveClaudeToken': ['ai'],
   'ai.pollCodexSignIn': ['ai'],
   'ai.disconnect': ['ai'],
+  'figma.complete': ['figma'],
+  'figma.disconnect': ['figma'],
 
   'forms.create': ['forms'],
   'forms.saveDraft': ['forms'],
@@ -65,4 +67,4 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'trash.purge': ['trash', 'projects', 'forms', 'templates', 'submissions'],
 }
 
-export const TOPICS: readonly Topic[] = ['session', 'members', 'workspace', 'ai', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']
+export const TOPICS: readonly Topic[] = ['session', 'members', 'workspace', 'ai', 'figma', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']

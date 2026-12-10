@@ -86,7 +86,7 @@ services:
     volumes:
       # Database and files: what `backup` saves.
       - data:/data
-      # AI logins and the signing key. Never in a backup.
+      # AI and Figma logins and the signing key. Never in a backup.
       - home:/home/pageflow
     # Claude Code unpacks a part of itself here, so it has to be executable.
     tmpfs: ["/tmp:rw,nosuid,nodev,size=512m"]

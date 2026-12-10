@@ -5,6 +5,7 @@ import { defineTool, ToolError, type AnyTool, type RunProfile, type RunScope } f
 import { part, projectRef, rev } from './access'
 import { BUILD_SYSTEM, buildPrompt, NOTHING_WRITTEN, repairPrompt } from './buildPrompt'
 import { rows } from './details'
+import { figmaTools } from './figma'
 import { checkPage, getProject, projectImages, readBrief, readPage, versionOf, viewImage, viewProject, writePage } from './page'
 import { changeDetails, changeInput, difference } from './slots'
 import { shorten } from './text'
@@ -134,7 +135,8 @@ export function createBuildProfile(s: Services): RunProfile {
       // What the member wrote, also when this run continues an earlier one.
       const last = s.threads.snapshot(scope.actor, scope.thread.id).messages.findLast((m) => m.role === 'user')
       const request = shorten(last?.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ') ?? text, 80)
-      return { system: BUILD_SYSTEM, prompt: buildPrompt({ kind: scope.run.kind, name: project.name, checks: project.checks, rev: project.rev, text, refs, history }), tools: tools(projectId, request), webSearch: false }
+      const figma = figmaTools(s, scope)
+      return { system: BUILD_SYSTEM + figma.rules, prompt: buildPrompt({ kind: scope.run.kind, name: project.name, checks: project.checks, rev: project.rev, text, refs, history }), tools: [...tools(projectId, request), ...figma.tools], webSearch: false }
     },
 
     async review(scope) {

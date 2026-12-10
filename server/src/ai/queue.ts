@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { ApiError, type ConfirmationPart, type Id, type Message, type MessagePart, type ProviderId, type Run, type ThreadDetail } from '@pageflow/shared'
+import { ApiError, type ConfirmationPart, type Id, type Message, type MessagePart, type ProviderId, type Run, type RunUsage, type ThreadDetail } from '@pageflow/shared'
 import type { Actor } from '../http/context'
 import type { Core } from '../services'
 import { isoIn, isPast, MINUTE, newId } from '../util'
@@ -9,10 +9,10 @@ import type { AiProvider, ProviderTurn, RunProfiles, RunScope, TurnEvent, TurnIn
 import { Deadline } from './deadline'
 import { OnceValues } from './once'
 import { continuation, transcript } from './prompt'
-import { billingError, expiredError, limitError, SAVED, turnedOff, type Providers } from './providers'
+import { billingError, expiredError, limitError, modelLimitError, SAVED, turnedOff, type Providers } from './providers'
 import { newReply, Reply } from './reply'
 import { hideSecrets } from './secrets'
-import type { AiStore, EndStatus, ThreadRow } from './store'
+import type { AiStore, EndStatus, NewRun, ThreadRow } from './store'
 import { bindTools, type Answer, type Card, type ToolHost } from './tools'
 
 export interface RunLimits {
@@ -42,6 +42,15 @@ const shown = ({ code, message }: ApiError): Run['error'] => ({ code, message })
 /** What a program says about its failure is logged and kept in the run's events. */
 const withoutSecrets = (outcome: TurnOutcome): TurnOutcome => (outcome.status === 'failed' ? { ...outcome, error: { ...outcome.error, message: hideSecrets(outcome.error.message) } } : outcome)
 
+/** Everything the turns of a run used. How full the conversation is doesn't add up: the last one knows. */
+function addUsage(a: TurnUsage, b: TurnUsage, contextMax: number | null): TurnUsage {
+  const sum = { ...a }
+  for (const key of ['inputTokens', 'cachedTokens', 'outputTokens', 'turns'] as const) if (b[key] !== undefined) sum[key] = (a[key] ?? 0) + b[key]
+  if (b.context) sum.context = { used: b.context.used, max: b.context.max ?? a.context?.max ?? contextMax }
+  return sum
+}
+const shownUsage = ({ inputTokens = 0, cachedTokens, outputTokens = 0, context = null }: TurnUsage): RunUsage => ({ inputTokens, cachedTokens: cachedTokens ?? null, outputTokens, context })
+
 /** The run was settled while its code was still busy. Nothing is left to do. */
 class Ended extends Error {}
 /** The member who started the run was removed or may no longer use AI. */
@@ -64,11 +73,17 @@ interface Job {
   reply: Reply
   abort: AbortController
   deadline: Deadline
+  /** Empty until the work starts. */
+  provider: ProviderId
   turn: ProviderTurn | null
   killer: NodeJS.Timeout | undefined
   question: { resolve: (answer: Answer) => void; timer: NodeJS.Timeout } | null
   sessionId: string | null
+  /** Of the turns that have ended. */
   usage: TurnUsage
+  /** Of the turn that is running. */
+  turnUsage: TurnUsage | undefined
+  contextMax: number | null
   ended: boolean
   finished: Promise<void>
 }
@@ -107,7 +122,7 @@ export class RunQueue {
   // ── For the services ────────────────────────────────────────────────────
 
   /** Call it in the transaction that stores the message. */
-  add(input: Pick<Run, 'threadId' | 'kind' | 'modelId' | 'startedBy'>): Run {
+  add(input: NewRun): Run {
     const run = this.o.store.addRun(input)
     this.#announce(run.threadId)
     this.s.db.afterCommit(() => this.open())
@@ -129,8 +144,7 @@ export class RunQueue {
     this.#settle(runId, 'stopped', error)
   }
   stopProvider(id: ProviderId, error: ApiError): void {
-    const models = new Set(this.o.providers.get(id).models().map((m) => m.id))
-    for (const run of this.o.store.activeRuns()) if (models.has(run.modelId)) this.stop(run.id, error)
+    for (const run of this.o.store.activeRuns()) if (run.provider === id) this.stop(run.id, error)
   }
   /** Resolves when no process works in this thread's folder any more. */
   async released(threadId: Id): Promise<void> {
@@ -211,11 +225,14 @@ export class RunQueue {
           this.#settle(runId, 'failed', why === 'wall' ? failure('The reply took too long, so it was stopped.') : silent())
         }),
       ),
+      provider: '',
       turn: null,
       killer: undefined,
       question: null,
       sessionId: null,
       usage: {},
+      turnUsage: undefined,
+      contextMax: store.contextMax(run.modelId),
       ended: false,
       finished: Promise.resolve(),
     }
@@ -250,7 +267,8 @@ export class RunQueue {
     const { run } = reply
     const profile = profiles[thread.kind]
     // The plan may have run out while the run was in the queue.
-    const provider = providers.assertUsable(this.#actor(run), run.modelId)
+    const { provider, modelId: model, effort, fast } = providers.choose(this.#actor(run), run)
+    job.provider = provider.id
     const { message, continued } = store.request(run)
     const request = message?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') ?? ''
     const scope = this.#scope(job)
@@ -260,7 +278,7 @@ export class RunQueue {
     const start = async (resume: string | null) => {
       const history = resume ? null : transcript(store.messages(thread.id).filter((m) => m.id !== message?.id))
       const setup = await this.#unlessEnded(job, () => profile.setup(scope, { text: continued ? continuation(request) : request, refs: message?.refs ?? [], history }))
-      const turn = { system: setup.system, tools: bindTools(setup.tools, this.#host(job)), webSearch: setup.webSearch, model: run.modelId, maxTurns: limits.maxTurns, cwd }
+      const turn = { system: setup.system, tools: bindTools(setup.tools, this.#host(job)), webSearch: setup.webSearch, model, effort, fast, maxTurns: limits.maxTurns, cwd }
       return { turn, outcome: await this.#turn(job, provider, { ...turn, prompt: setup.prompt, resumeSessionId: resume }) }
     }
     // Another provider can't read this one's session. It gets the conversation as text.
@@ -282,14 +300,21 @@ export class RunQueue {
     if (job.ended) throw new Ended()
     const runId = job.reply.run.id
     job.sessionId = input.resumeSessionId
+    job.turnUsage = undefined
     job.turn = provider.startTurn({ ...input, onEvent: (e) => this.#event(job, provider, e) })
     const outcome = withoutSecrets(await job.turn.done)
     job.turn = null
     clearTimeout(job.killer)
-    const { usage } = outcome
-    for (const key of ['inputTokens', 'outputTokens', 'turns'] as const) if (usage?.[key] !== undefined) job.usage[key] = (job.usage[key] ?? 0) + usage[key]
+    // A process that was ended can't say it again.
+    const usage = outcome.usage ?? job.turnUsage
+    if (usage) {
+      job.usage = addUsage(job.usage, usage, job.contextMax)
+      job.reply.progress({ usage: shownUsage(job.usage) })
+    }
     this.s.db.tx(() => {
       this.o.store.saveUsage(runId, job.usage)
+      // It was stopped, and watchers have already seen its end.
+      if (job.ended && usage && this.o.store.exists(job.thread.id)) this.#announce(job.thread.id)
       this.o.store.event(runId, 'turn', { status: outcome.status, usage: usage ?? null, ...(outcome.status === 'failed' ? { code: outcome.error.code, message: outcome.error.message.slice(0, 1000) } : {}) })
     })
     if (job.ended) throw new Ended()
@@ -307,6 +332,8 @@ export class RunQueue {
       case 'limit':
         this.s.bus.change('ai')
         throw limitError(name, 'during')
+      case 'model_limit':
+        throw modelLimitError(name)
       case 'signed_out':
       case 'wrong_billing':
         this.s.bus.change('ai')
@@ -332,6 +359,9 @@ export class RunQueue {
     } else if (e.type === 'text') {
       // Without text it only says that the model is still busy.
       if (e.text) job.reply.text(e.messageId, e.text)
+    } else if (e.type === 'usage') {
+      job.turnUsage = e.usage
+      job.reply.progress({ usage: shownUsage(addUsage(job.usage, e.usage, job.contextMax)) })
     } else {
       const id = `act_${e.id}`
       if (!job.reply.hasTool(id)) job.reply.startTool({ label: e.label, detail: e.detail, target: null }, id)
@@ -377,10 +407,11 @@ export class RunQueue {
         return actor()
       },
       signal: job.abort.signal,
+      provider: job.provider,
       created: (ref) => this.o.store.addRef(thread.id, ref, 'created'),
       progress: (p) => {
         deadline.beat()
-        reply.progress(p)
+        reply.progress({ progress: p })
       },
     }
   }

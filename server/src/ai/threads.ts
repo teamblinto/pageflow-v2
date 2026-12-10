@@ -27,11 +27,11 @@ export function createThreads(s: Core, { store, queue, providers, cleanUp }: { s
     })
   }
   /** Stores a message and queues the run that answers it. Call it in a transaction. */
-  function post(actor: Actor, threadId: Id, input: { text: string; refs: AssetRef[]; modelId: string; kind: Run['kind'] }): void {
+  function post(actor: Actor, threadId: Id, input: { text: string; refs: AssetRef[]; kind: Run['kind']; choice: ReturnType<Providers['choose']> }): void {
     const text = input.text.trim()
     if (!text) throw invalid({ text: 'Write a message first.' })
     const refs = currentRefs(input.refs)
-    const run = queue.add({ threadId, kind: input.kind, modelId: input.modelId, startedBy: actor.userId })
+    const run = queue.add({ ...input.choice, threadId, kind: input.kind, startedBy: actor.userId })
     for (const ref of refs) store.addRef(threadId, ref, 'mentioned')
     store.saveMessage({ id: newId('msg'), threadId, role: 'user', authorId: actor.userId, refs, parts: [{ type: 'text', text }], createdAt: nowIso(), runId: null }, run.id)
     store.touch(threadId)
@@ -59,18 +59,18 @@ export function createThreads(s: Core, { store, queue, providers, cleanUp }: { s
     snapshot,
 
     create: (actor, input) => {
-      providers.assertUsable(actor, input.modelId)
+      const choice = providers.choose(actor, input)
       return db.tx(() => {
         const id = store.createThread({ kind: 'chat', projectId: null, ownerId: actor.userId, title: chatTitle(input.text) })
-        post(actor, id, { ...input, kind: 'chat' })
+        post(actor, id, { ...input, choice, kind: 'chat' })
         return snapshot(actor, id)
       })
     },
     send: (actor, id, { fix, ...input }) => {
       const { kind } = visible(actor, id)
-      providers.assertUsable(actor, input.modelId)
+      const choice = providers.choose(actor, input)
       return db.tx(() => {
-        post(actor, id, { ...input, kind: kind === 'chat' ? 'chat' : fix ? 'fix' : 'change' })
+        post(actor, id, { ...input, choice, kind: kind === 'chat' ? 'chat' : fix ? 'fix' : 'change' })
         return snapshot(actor, id)
       })
     },
@@ -100,11 +100,12 @@ export function createThreads(s: Core, { store, queue, providers, cleanUp }: { s
       visibleRun(actor, runId)
       queue.stop(runId)
     },
-    continueRun: (actor, runId) => {
-      const { threadId, kind, modelId, status } = visibleRun(actor, runId)
+    continueRun: (actor, runId, other) => {
+      const run = visibleRun(actor, runId)
+      const { threadId, kind, status } = run
       if (store.lastRun(threadId)?.id !== runId || !CAN_CONTINUE.has(status)) throw new ApiError('conflict', 'This reply can’t be continued. Send a message instead.')
-      providers.assertUsable(actor, modelId)
-      db.tx(() => void queue.add({ threadId, kind, modelId, startedBy: actor.userId }))
+      const choice = providers.choose(actor, other ?? run)
+      db.tx(() => void queue.add({ ...choice, threadId, kind, startedBy: actor.userId }))
     },
     /** A chat's author, or any member in a project. What the approver may do limits the action itself. */
     decide: (actor, confirmationId, approve) => {
@@ -117,9 +118,7 @@ export function createThreads(s: Core, { store, queue, providers, cleanUp }: { s
       db.tx(() => {
         const id = store.createThread({ kind: 'build', projectId, ownerId: actor.userId, title })
         if (prompt !== null) {
-          const modelId = providers.defaultModel()
-          providers.assertUsable(actor, modelId)
-          post(actor, id, { text: prompt, refs: [], modelId, kind: 'build' })
+          post(actor, id, { text: prompt, refs: [], choice: providers.choose(actor, { modelId: providers.defaultModel() }), kind: 'build' })
         }
         return id
       }),

@@ -7,7 +7,7 @@ import { errorText } from '../../util'
 import { endProcess, run, start } from '../cli'
 import { hideSecrets, stderrTail } from '../secrets'
 import { CODEX_VERSION, serverArgs, writeCatalog } from './config'
-import { json, text, type Json } from './json'
+import { json, text, type Json } from '../json'
 
 /** Codex can't run on this server at all. The message is for the owner. */
 export class CodexUnavailable extends Error {}

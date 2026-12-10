@@ -25,7 +25,8 @@ test('prompt → form response → template → review → build → refine → 
   })
 
   await test.step('template', async () => {
-    await page.getByRole('radio', { name: /Practice/ }).check()
+    // There is only one, so it is already chosen.
+    await expect(page.getByRole('radio', { name: /Lead generation/ })).toBeChecked()
     await page.getByRole('button', { name: 'Continue' }).click()
   })
 

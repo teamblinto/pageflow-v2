@@ -1,4 +1,4 @@
-import type { ConfirmationPart, Id, Message, MessagePart, Run, RunProgress, ToolPart } from '@pageflow/shared'
+import type { ConfirmationPart, Id, Message, MessagePart, Run, ToolPart } from '@pageflow/shared'
 import { newId, nowIso } from '../util'
 
 export const newReply = (run: Pick<Run, 'id' | 'threadId'>): Message => ({ id: newId('msg'), threadId: run.threadId, role: 'assistant', authorId: null, refs: [], parts: [], createdAt: nowIso(), runId: run.id })
@@ -94,9 +94,9 @@ export class Reply {
   hasTool(id: Id): boolean {
     return this.#message?.parts.some((p) => p.type === 'tool' && p.id === id) ?? false
   }
-  progress(progress: RunProgress): void {
+  progress(patch: Partial<Pick<Run, 'progress' | 'usage'>>): void {
     if (this.#closed) return
-    this.#run = { ...this.#run, progress }
+    this.#run = { ...this.#run, ...patch }
     this.#live.call()
     this.#later.call()
   }

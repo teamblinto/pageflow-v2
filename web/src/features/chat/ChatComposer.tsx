@@ -1,11 +1,14 @@
-import type { AssetRef, Run, ThreadDetail } from '@pageflow/shared'
+import type { AssetRef, ModelChoice, ThreadDetail } from '@pageflow/shared'
 import { AtSign } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { api } from '@/api'
-import { useAction, useModels } from '@/api/queries'
+import { useAction } from '@/api/queries'
 import { useUser } from '@/app/AppShell'
 import { AiNotice, useAiProblem } from '@/chat/aiProblem'
-import { Composer, ModelMenu, usableModel } from '@/chat/Composer'
+import { Composer } from '@/chat/Composer'
+import { ModelPicker } from '@/chat/ModelPicker'
+import { Usage } from '@/chat/Usage'
+import type { Choice } from '@/chat/useModelChoice'
 import { useMedia } from '@/lib/useMedia'
 import { IconButton } from '@/ui/Button'
 import css from './chatPage.module.css'
@@ -14,54 +17,44 @@ import { MentionList } from './MentionList'
 import { activeRefs } from './mentions'
 import { typeInto, useMentions } from './useMentions'
 
-interface Outgoing {
+interface Message {
   text: string
   refs: AssetRef[]
-  modelId: string
 }
 interface ChatComposerProps {
-  threadId: string | null
-  send: (message: Outgoing) => Promise<ThreadDetail>
+  /** Undefined for a new chat. */
+  thread?: ThreadDetail
+  choice: Choice
+  send: (message: Message & ModelChoice) => Promise<ThreadDetail>
   /** Only runs while the composer is still on screen. */
   onSent?: (thread: ThreadDetail) => void
-  activeRun?: Run | null
-  /** The model this chat used last. */
-  lastModelId?: string | undefined
   placeholder: string
   large?: boolean
   /** Example requests that fill the empty text box. */
   suggestions?: { label: string; text: string }[]
 }
 /** The composer with mentions, a saved draft and the reason when AI can't be used. */
-export function ChatComposer({ threadId, send, onSent, activeRun, lastModelId, placeholder, large = false, suggestions }: ChatComposerProps) {
+export function ChatComposer({ thread, choice, send, onSent, placeholder, large = false, suggestions }: ChatComposerProps) {
   const input = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
-  const { draft, setDraft, clearSent } = useDraft(useUser().id, threadId)
+  const activeRun = thread?.activeRun
+  const { draft, setDraft, clearSent } = useDraft(useUser().id, thread?.id ?? null)
   const { id, options, current, note, setActive, pick, toggle, onChange, onKeyDown, close, inputProps } = useMentions(input, draft, setDraft)
-  const problem = useAiProblem('message')
-  const models = useModels()
-  const [chosen, setChosen] = useState<string | null>(null)
-  const modelId = chosen ?? lastModelId ?? ''
+  const problem = useAiProblem()
   // On touch screens focus would open the keyboard over the conversation.
   const touch = useMedia('(pointer: coarse)')
   const focusInput = () => {
     if (!touch) input.current?.focus()
   }
 
-  const sending = useAction(
-    async (message: Omit<Outgoing, 'modelId'>) => {
-      const list = models.data ?? (await models.refetch({ throwOnError: true })).data
-      return send({ ...message, modelId: usableModel(list, modelId)?.id ?? modelId })
-    },
-    { onSuccess: (_, message) => clearSent(message.text) },
-  )
+  const sending = useAction(async (message: Message) => send({ ...message, ...(await choice.resolve()) }), { onSuccess: (_, message) => clearSent(message.text) })
   const stop = useAction(api.threads.stop, { onSuccess: focusInput })
   const submit = () => {
     close()
     sending.mutate({ text: draft.text, refs: activeRefs(draft) }, {
-      onSuccess: (thread) => {
+      onSuccess: (sent) => {
         focusInput()
-        onSent?.(thread)
+        onSent?.(sent)
       },
     })
   }
@@ -93,7 +86,8 @@ export function ChatComposer({ threadId, send, onSent, activeRun, lastModelId, p
           <IconButton label="Mention" size="sm" disabled={problem !== null} onMouseDown={(e) => e.preventDefault()} onClick={toggle}>
             <AtSign size={16} aria-hidden />
           </IconButton>
-          <ModelMenu value={modelId} onChange={setChosen} />
+          <ModelPicker choice={choice} />
+          <Usage thread={thread} provider={choice.model?.provider} />
         </Composer>
       </div>
       {(options.length > 0 || note) && <MentionList id={id} anchor={box} options={options} current={current} note={note} onActive={setActive} onPick={pick} />}

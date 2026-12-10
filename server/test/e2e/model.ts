@@ -25,35 +25,36 @@ async function build(turn: FakeTurn): Promise<void> {
   let rev = revision(await must(turn, 'read_page'))
   const write = async (change: object) => void (rev = revision(await must(turn, 'write_page', { rev, ...change })))
   if (photo) await must(turn, 'view_image', { src: photo })
-  const link = { href: 'https://brightwell.example.com/quote' }
   const list = (first: string, second: string, ...rows: [string, string][]) => rows.map(([a, b]) => ({ [first]: a, [second]: b }))
-  // Nobody sent numbers or a quote, so those sections are left out.
+  // Nobody sent a rating, a quote or an offer, so those sections are left out.
   await write({
-    hide: ['proof', 'testimonial', 'about', 'contact'],
+    hide: ['announcement', 'hero-stars', 'offer', 'testimonial', 'form-company', 'logos', 'steps-rating', 'testimonials', 'testimonials-rating', 'cta-rating', 'usps', 'privacy', 'terms', 'contact', ...(photo ? [] : ['picture'])],
     slots: {
-      'meta.title': `${name} | Solar for family homes`, 'meta.description': 'Solar panels planned and fitted by one local team.', 'brand.name': name,
-      'hero.eyebrow': 'For family homes', 'hero.title': 'Sunlight that pays its way', 'hero.text': answer(brief, 'What do you do?'), 'hero.cta.label': 'Get a free quote', 'hero.cta.link': link,
-      ...(photo ? { 'hero.image': { src: photo, alt: 'Solar panels on a roof' } } : {}),
+      'meta.title': `${name} | Solar for family homes`, 'meta.description': 'Solar panels planned and fitted by one local team.', 'brand.name': name, 'header.cta.label': 'Get a quote',
+      'hero.eyebrow': 'For family homes', 'hero.title': 'Sunlight that pays its way', 'hero.text': answer(brief, 'What do you do?'), 'points.items': [{ name: 'One team from start to finish' }, { name: 'A clear price before we start' }],
+      'form.link': { href: 'https://brightwell.example.com/quote' }, 'form.title': 'Ask for your plan', 'form.text': 'Tell us how to reach you.', 'form.cta.label': 'Get a free quote', 'form.note': 'We only use your details to reply.',
     },
   })
   await turn.sleep(400)
   await write({
     slots: {
+      'steps.title': 'How it goes', 'steps.text': 'From the first call to the first sunny day.', 'steps.items': list('name', 'body', ['Call us', 'Tell us about your home.'], ['Get a plan', 'With a clear price.'], ['Switch on', 'We fit it and show you how it works.']),
+      'main.cta.label': 'Get a free quote', 'main.note': 'The quote is free',
       'features.title': 'What we do', 'features.text': 'One team from the first call to the last cable.',
       'features.items': list('name', 'body', ['Planning', 'We measure your roof and your use.'], ['Fitting', 'Our own people do the work.'], ['Care', 'We check the system every year.']),
-      'steps.title': 'How it goes', 'steps.items': list('name', 'body', ['Call us', 'Tell us about your home.'], ['Get a plan', 'With a clear price.'], ['Switch on', 'We fit it and show you how it works.']),
+      ...(photo ? { 'features.image': { src: photo, alt: 'Solar panels on a roof' } } : {}),
     },
   })
   await turn.sleep(400)
   await write({
     slots: {
-      'faq.title': 'Good to know', 'faq.items': list('question', 'answer', ['Does it work in winter?', 'Yes, with less power than in summer.'], ['Who does the paperwork?', 'We do.']),
-      'cta.title': 'Ask for your plan', 'cta.text': 'Tell us about your roof and we’ll call you back.', 'cta.label': 'Get a free quote', 'cta.link': link, 'footer.text': name,
+      'faq.title': 'Good to know', 'faq.text': 'Anything else? Ask us in the form.', 'faq.items': list('question', 'answer', ['Does it work in winter?', 'Yes, with less power than in summer.'], ['Who does the paperwork?', 'We do.']),
+      'cta.title': 'Ready for the sun?', 'cta.text': 'Tell us about your roof and we’ll call you back.', 'final.cta.label': 'Get a free quote', 'cta.note': 'The quote is free', 'footer.text': name,
     },
   })
   await must(turn, 'check_page')
   await must(turn, 'view_page', { screen: 'mobile' })
-  await turn.say('The first version is written. I left out the numbers and the client quote, because the brief has none.')
+  await turn.say('The first version is written. I left out the ratings and the client quotes, because the brief has none.')
 }
 
 async function refine(turn: FakeTurn, text: string): Promise<void> {

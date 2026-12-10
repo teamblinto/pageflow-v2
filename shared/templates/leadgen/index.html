@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-pf-text="meta.title" data-pf-max="70" data-pf-label="Page title">Company name | The main benefit</title>
+  <meta name="description" data-pf-content="meta.description" data-pf-max="160" data-pf-label="Search description" content="One sentence about the offer for search results.">
+  <meta data-pf-var="--brand" data-pf-label="Brand colour" data-pf-type="color" data-pf-options="#1f9d55|#1f5fbf|#7a3b2e|#5b3fa8|#1d2735" content="#1f9d55">
+  <meta data-pf-var="--corner" data-pf-label="Corners" data-pf-type="choice" data-pf-options="0px|8px|16px" content="8px">
+  <meta data-pf-var="--quote-stars" data-pf-label="Five stars on quotes" data-pf-type="choice" data-pf-options="0px|15px" content="15px">
+  <meta data-pf-var="--quote-photos" data-pf-label="Photos on quotes" data-pf-type="choice" data-pf-options="0px|84px" content="84px">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+  <aside class="announcement" data-pf-section="announcement" data-pf-optional data-pf-label="Announcement bar" aria-label="Announcement">
+    <p class="wrap"><i class="icon heart-light"></i><span data-pf-text="announcement.text" data-pf-max="90">Short announcement: limited-time offer, deadline or guarantee</span></p>
+  </aside>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="logo" href="#top" data-pf-text="brand.name" data-pf-max="32" data-pf-label="Business name">Client Logo</a>
+      <a class="button small" href="#lead-form" data-pf-text="header.cta.label" data-pf-max="20" data-pf-label="Header button">Get Started</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero wrap" data-pf-section="hero" data-pf-label="Hero and lead form">
+      <div class="hero-copy">
+        <div class="rating">
+          <span class="stars" data-pf-section="hero-stars" data-pf-optional data-pf-label="Five stars above the headline"><span class="spoken" data-pf-text="hero.rating" data-pf-max="60" data-pf-label="Rating, as screen readers say it">Rating in words, such as rated 4.9 out of 5</span></span>
+          <p data-pf-text="hero.eyebrow" data-pf-label="Rating, audience or category" data-pf-max="90">Eyebrow: rating, audience or category</p>
+        </div>
+        <h1 data-pf-text="hero.title" data-pf-label="Main headline" data-pf-max="80">Main headline that leads with the core benefit</h1>
+        <p class="hero-sub" data-pf-text="hero.text" data-pf-label="Subheadline" data-pf-max="240">Subheadline that explains who this is for, what they get and why it matters now. Keep it to one or two short sentences that support the headline.</p>
+        <p class="offer" data-pf-section="offer" data-pf-optional data-pf-label="Offer highlight"><i class="icon tag"></i><span data-pf-text="offer.text" data-pf-max="110">Offer highlight: the incentive, free extra or deadline</span></p>
+        <ul class="checks" data-pf-section="points" data-pf-optional data-pf-label="Quick benefits" data-pf-list="points.items" data-pf-min="2" data-pf-max-items="5">
+          <li><i class="check"></i><span data-pf-text="name" data-pf-label="Benefit" data-pf-max="90">Quick benefit or differentiator one</span></li>
+          <li><i class="check"></i><span data-pf-text="name" data-pf-label="Benefit" data-pf-max="90">Quick benefit or differentiator two</span></li>
+          <li><i class="check"></i><span data-pf-text="name" data-pf-label="Benefit" data-pf-max="90">Quick benefit or differentiator three</span></li>
+        </ul>
+        <figure class="mini-quote" data-pf-section="testimonial" data-pf-optional data-pf-label="Short customer quote">
+          <img class="avatar" data-pf-image="testimonial.image" data-pf-label="Customer photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E" alt="The customer" width="72" height="72">
+          <div>
+            <blockquote>“<span data-pf-text="testimonial.quote" data-pf-max="200">Short approved testimonial that backs up the headline claim in the customer’s own words.</span>”</blockquote>
+            <figcaption><span data-pf-text="testimonial.author" data-pf-label="Customer name, city" data-pf-max="60">Customer Name, City</span><i class="stars on-quote"></i></figcaption>
+          </div>
+        </figure>
+      </div>
+
+      <form class="lead-form" id="lead-form" method="post" action="#" data-pf-link="form.link" data-pf-label="Address of the form service that receives the answers" aria-labelledby="lead-form-title">
+        <h2 id="lead-form-title" data-pf-text="form.title" data-pf-label="Form title" data-pf-max="50">Form title goes here</h2>
+        <p class="form-intro" data-pf-text="form.text" data-pf-label="Form intro" data-pf-max="90">Takes under a minute. No obligation.</p>
+        <div class="fields">
+          <div class="field">
+            <label for="f-name" data-pf-text="form.name.label" data-pf-label="Name field" data-pf-max="40">Full Name</label>
+            <input id="f-name" name="name" autocomplete="name" maxlength="200" required>
+          </div>
+          <div class="field">
+            <label for="f-email" data-pf-text="form.email.label" data-pf-label="Email field" data-pf-max="40">Email Address</label>
+            <input id="f-email" name="email" type="email" autocomplete="email" maxlength="200" required>
+          </div>
+          <div class="field" data-pf-section="form-phone" data-pf-optional data-pf-label="Phone number in the form">
+            <label for="f-phone" data-pf-text="form.phone.label" data-pf-label="Phone field" data-pf-max="40">Phone Number</label>
+            <input id="f-phone" name="phone" type="tel" autocomplete="tel" maxlength="200">
+          </div>
+          <div class="field" data-pf-section="form-company" data-pf-optional data-pf-label="Company in the form">
+            <label for="f-company" data-pf-text="form.company.label" data-pf-label="Company field" data-pf-max="40">Company</label>
+            <input id="f-company" name="company" autocomplete="organization" maxlength="200">
+          </div>
+          <button class="button" type="submit"><span data-pf-text="form.cta.label" data-pf-label="Form button" data-pf-max="28">Next</span><i class="icon arrow"></i></button>
+        </div>
+        <p class="secure"><i class="icon lock"></i><span data-pf-text="form.note" data-pf-label="Privacy reassurance or response time" data-pf-max="90">Supporting text: privacy reassurance or response time</span></p>
+        <p class="form-status" role="status"></p>
+      </form>
+    </section>
+
+    <section class="logos" data-pf-section="logos" data-pf-optional data-pf-label="Logo bar" aria-labelledby="logos-label">
+      <div class="wrap">
+        <p id="logos-label" data-pf-text="logos.label" data-pf-max="30">As featured in</p>
+        <ul data-pf-list="logos.items" data-pf-label="Names" data-pf-min="2" data-pf-max-items="6">
+          <li data-pf-text="name" data-pf-max="24">Logo</li>
+          <li data-pf-text="name" data-pf-max="24">Logo</li>
+          <li data-pf-text="name" data-pf-max="24">Logo</li>
+          <li data-pf-text="name" data-pf-max="24">Logo</li>
+          <li data-pf-text="name" data-pf-max="24">Logo</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="steps wrap" data-pf-section="steps" data-pf-optional data-pf-label="How it works">
+      <h2 data-pf-text="steps.title" data-pf-max="60">How it works section headline</h2>
+      <p class="lede" data-pf-text="steps.text" data-pf-label="Intro" data-pf-max="140">Optional intro line that frames the process as simple and low-effort.</p>
+      <ol class="step-list" data-pf-list="steps.items" data-pf-label="Steps" data-pf-min="2" data-pf-max-items="3">
+        <li><i class="step-icon"></i><h3 data-pf-text="name" data-pf-max="40">Step 1 title</h3><p data-pf-text="body" data-pf-max="140">Step 1 description: the first thing the visitor does, usually filling in the form.</p></li>
+        <li><i class="step-icon"></i><h3 data-pf-text="name" data-pf-max="40">Step 2 title</h3><p data-pf-text="body" data-pf-max="140">Step 2 description: what happens next and who they talk to.</p></li>
+        <li><i class="step-icon"></i><h3 data-pf-text="name" data-pf-max="40">Step 3 title</h3><p data-pf-text="body" data-pf-max="140">Step 3 description: the outcome or transformation they get.</p></li>
+      </ol>
+      <div class="cta-stack">
+        <div class="rating" data-pf-section="steps-rating" data-pf-optional data-pf-label="Rating under the steps"><i class="stars"></i><p data-pf-text="rating.text" data-pf-label="Rating or review count" data-pf-max="60">Rating or review count line</p></div>
+        <a class="button" href="#lead-form" data-pf-text="main.cta.label" data-pf-label="Button" data-pf-max="28">CTA button</a>
+        <p class="secure"><i class="icon lock"></i><span data-pf-text="main.note" data-pf-label="Reassurance under the button" data-pf-max="70">Risk reversal or reassurance</span></p>
+      </div>
+    </section>
+
+    <section class="features" data-pf-section="features" data-pf-label="What’s included">
+      <div class="features-copy">
+        <h2 data-pf-text="features.title" data-pf-max="60">What’s included section headline</h2>
+        <p class="lede" data-pf-rich="features.text" data-pf-label="Intro" data-pf-max="180">Supporting copy that explains the value of the offer and sets up the three benefits below.</p>
+        <ul class="benefits" data-pf-list="features.items" data-pf-label="Benefits" data-pf-min="3" data-pf-max-items="6">
+          <li><i class="check"></i><div><h3 data-pf-text="name" data-pf-max="48">Benefit 1 title</h3><p data-pf-text="body" data-pf-max="180">Benefit 1 description: the specific result or feature and why it matters to this audience.</p></div></li>
+          <li><i class="check"></i><div><h3 data-pf-text="name" data-pf-max="48">Benefit 2 title</h3><p data-pf-text="body" data-pf-max="180">Benefit 2 description: the specific result or feature and why it matters to this audience.</p></div></li>
+          <li><i class="check"></i><div><h3 data-pf-text="name" data-pf-max="48">Benefit 3 title</h3><p data-pf-text="body" data-pf-max="180">Benefit 3 description: the specific result or feature and why it matters to this audience.</p></div></li>
+        </ul>
+      </div>
+      <div class="media" data-pf-section="picture" data-pf-optional data-pf-label="Picture beside the benefits">
+        <p aria-hidden="true">Image: product, service or result</p>
+        <img data-pf-image="features.image" data-pf-label="Product, service or result" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E" alt="The product, service or result" width="720" height="657">
+      </div>
+    </section>
+
+    <section class="trust" data-pf-section="testimonials" data-pf-optional data-pf-label="Trust and testimonials">
+      <div class="wrap">
+        <h2 data-pf-text="testimonials.title" data-pf-max="60">Trust and credibility headline</h2>
+        <p class="lede" data-pf-text="testimonials.text" data-pf-label="Intro" data-pf-max="140">Optional supporting copy: years in business, customers served or accreditations.</p>
+        <ul class="quotes" data-pf-list="testimonials.items" data-pf-label="Quotes" data-pf-min="1" data-pf-max-items="6">
+          <li><figure><img class="avatar" data-pf-image="image" data-pf-label="Customer photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E" alt="The customer" width="84" height="85"><i class="stars on-quote"></i><h3 data-pf-text="title" data-pf-label="Headline" data-pf-max="50">Testimonial headline</h3><blockquote>“<span data-pf-text="quote" data-pf-max="260">Approved testimonial text. Best when it names the problem, the result and how it felt to work together.</span>”</blockquote><figcaption><b data-pf-text="author" data-pf-label="Customer name" data-pf-max="40">Customer Name</b><span data-pf-text="role" data-pf-label="Role, company or city" data-pf-max="60">Role, Company or City</span></figcaption></figure></li>
+          <li><figure><img class="avatar" data-pf-image="image" data-pf-label="Customer photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E" alt="The customer" width="84" height="85"><i class="stars on-quote"></i><h3 data-pf-text="title" data-pf-label="Headline" data-pf-max="50">Testimonial headline</h3><blockquote>“<span data-pf-text="quote" data-pf-max="260">Approved testimonial text. Best when it names the problem, the result and how it felt to work together.</span>”</blockquote><figcaption><b data-pf-text="author" data-pf-label="Customer name" data-pf-max="40">Customer Name</b><span data-pf-text="role" data-pf-label="Role, company or city" data-pf-max="60">Role, Company or City</span></figcaption></figure></li>
+          <li><figure><img class="avatar" data-pf-image="image" data-pf-label="Customer photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E" alt="The customer" width="84" height="85"><i class="stars on-quote"></i><h3 data-pf-text="title" data-pf-label="Headline" data-pf-max="50">Testimonial headline</h3><blockquote>“<span data-pf-text="quote" data-pf-max="260">Approved testimonial text. Best when it names the problem, the result and how it felt to work together.</span>”</blockquote><figcaption><b data-pf-text="author" data-pf-label="Customer name" data-pf-max="40">Customer Name</b><span data-pf-text="role" data-pf-label="Role, company or city" data-pf-max="60">Role, Company or City</span></figcaption></figure></li>
+        </ul>
+        <div class="cta-stack">
+          <div class="rating" data-pf-section="testimonials-rating" data-pf-optional data-pf-label="Rating under the testimonials"><i class="stars"></i><p data-pf-text="rating.text" data-pf-max="60">Rating or review count line</p></div>
+          <a class="button" href="#lead-form" data-pf-text="main.cta.label" data-pf-max="28">CTA button</a>
+          <p class="secure"><i class="icon lock"></i><span data-pf-text="main.note" data-pf-max="70">Risk reversal or reassurance</span></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq wrap" data-pf-section="faq" data-pf-optional data-pf-label="Questions">
+      <div class="faq-intro">
+        <h2 data-pf-text="faq.title" data-pf-max="50">Frequently asked questions</h2>
+        <p class="lede" data-pf-text="faq.text" data-pf-label="Intro" data-pf-max="140">Short intro that invites questions and points to the form or contact details.</p>
+      </div>
+      <div class="faq-list" data-pf-list="faq.items" data-pf-min="2" data-pf-max-items="8">
+        <details name="faq"><summary><i class="plus"></i><span data-pf-text="question" data-pf-max="110">Question one: the most common objection</span></summary><p data-pf-text="answer" data-pf-max="400">Answer that removes the objection directly and ends with a reason to take the next step.</p></details>
+        <details name="faq"><summary><i class="plus"></i><span data-pf-text="question" data-pf-max="110">Question two: price, cost or commitment</span></summary><p data-pf-text="answer" data-pf-max="400">Answer that is open about what it costs, or how the price is worked out.</p></details>
+        <details name="faq"><summary><i class="plus"></i><span data-pf-text="question" data-pf-max="110">Question three: timing or how long it takes</span></summary><p data-pf-text="answer" data-pf-max="400">Answer that says when things happen, from the first reply to the result.</p></details>
+        <details name="faq"><summary><i class="plus"></i><span data-pf-text="question" data-pf-max="110">Question four: what happens after I submit?</span></summary><p data-pf-text="answer" data-pf-max="400">Answer that says who gets in touch, how, and how soon.</p></details>
+      </div>
+    </section>
+
+    <section class="closing" data-pf-section="cta" data-pf-label="Final call to action">
+      <div class="wrap">
+        <div class="rating" data-pf-section="cta-rating" data-pf-optional data-pf-label="Rating above the final headline"><i class="stars"></i><p data-pf-text="rating.text" data-pf-max="60">Rating or review count line</p></div>
+        <h2 data-pf-text="cta.title" data-pf-max="60">Emotive closing headline goes here</h2>
+        <p class="lede" data-pf-rich="cta.text" data-pf-max="180">Supporting copy that restates the outcome, adds urgency and makes the next step feel easy.</p>
+        <a class="button" href="#lead-form" data-pf-text="final.cta.label" data-pf-label="Button" data-pf-max="28">Final CTA button</a>
+        <p class="secure"><i class="icon lock"></i><span data-pf-text="cta.note" data-pf-label="Guarantee, no obligation or response time" data-pf-max="90">Supporting text: guarantee, no obligation or response time</span></p>
+      </div>
+    </section>
+  </main>
+
+  <aside class="usps" data-pf-section="usps" data-pf-optional data-pf-label="Key selling points" aria-label="Why choose us">
+    <ul class="wrap" data-pf-list="usps.items" data-pf-label="Selling points" data-pf-min="2" data-pf-max-items="4">
+      <li><i class="icon usp"></i><span data-pf-text="name" data-pf-max="32">Key USP one</span></li>
+      <li><i class="icon usp"></i><span data-pf-text="name" data-pf-max="32">Key USP two</span></li>
+      <li><i class="icon usp"></i><span data-pf-text="name" data-pf-max="32">Key USP three</span></li>
+      <li><i class="icon usp"></i><span data-pf-text="name" data-pf-max="32">Key USP four</span></li>
+    </ul>
+  </aside>
+
+  <footer class="foot">
+    <div class="wrap">
+      <a class="logo" href="#top" data-pf-text="brand.name" data-pf-max="32">Client Logo</a>
+      <div class="legal">
+        <span data-pf-text="footer.text" data-pf-label="Copyright line" data-pf-max="80">© 2026 Company Name</span>
+        <a data-pf-section="privacy" data-pf-optional href="#" data-pf-link="privacy.link" data-pf-text="privacy.label" data-pf-max="40" data-pf-label="Privacy policy">Privacy Policy</a>
+        <a data-pf-section="terms" data-pf-optional href="#" data-pf-link="terms.link" data-pf-text="terms.label" data-pf-max="40" data-pf-label="Terms">Terms</a>
+        <span data-pf-section="contact" data-pf-optional data-pf-label="Contact details" data-pf-text="contact.text" data-pf-max="140">Phone · Email · Address</span>
+      </div>
+      <p class="secure"><i class="icon lock"></i><span data-pf-text="footer.secure.label" data-pf-label="Security line" data-pf-max="50">Your information is secure</span></p>
+    </div>
+  </footer>
+  <script src="script.js" defer></script>
+</body>
+</html>

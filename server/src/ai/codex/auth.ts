@@ -6,7 +6,7 @@ import { errorText, isoIn, MINUTE } from '../../util'
 import type { ConnectionState } from '../connection'
 import { hideSecrets } from '../secrets'
 import { CodexUnavailable, type AppServer } from './appServer'
-import { json, text, type Json } from './json'
+import { json, text, type Json } from '../json'
 
 const SIGN_IN_MS = 15 * MINUTE
 const NOT_ALLOWED = /device code login is not enabled|device code request failed with status 40[34]/i

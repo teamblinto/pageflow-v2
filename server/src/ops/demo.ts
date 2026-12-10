@@ -23,16 +23,15 @@ const FORM: FormSchema = {
   ],
 }
 
-interface Page {
-  template: string
-  content: PageContent
-}
+const TEMPLATE = 'Lead generation'
 interface Example {
   key: string
   answers: Answers & { name: string }
   /** Null: a response that waits for someone to use it. */
-  page: Page | null
+  page: PageContent | null
 }
+/** A brief has no ratings, press or photos, so these pages don't claim any. */
+const HIDDEN = ['announcement', 'hero-stars', 'logos', 'steps-rating', 'testimonials', 'testimonials-rating', 'cta-rating', 'picture', 'privacy', 'terms', 'form-company']
 const items = (first: string, second: string, ...rows: [string, string][]) => rows.map(([a, b]) => ({ [first]: a, [second]: b }))
 
 const EXAMPLES: Example[] = [
@@ -50,43 +49,54 @@ const EXAMPLES: Example[] = [
       tone: 'Warm and personal',
     },
     page: {
-      template: 'Practice',
-      content: {
-        slots: {
-          'meta.title': 'Fernhill Physio | Treatment with a plan',
-          'meta.description': 'Physiotherapy for sports injuries, back pain and recovery after surgery, with a written plan from the first visit.',
-          'brand.name': 'Fernhill Physio',
-          'hero.eyebrow': 'For runners, desk workers and anyone recovering from surgery',
-          'hero.title': 'Move without thinking about it again',
-          'hero.text': 'Your first visit is a full assessment. You leave with the cause, a plan for the next weeks and exercises you can do at home.',
-          'hero.cta.label': 'Book a first visit',
-          'hero.cta.link': { href: 'https://fernhill.example.com/book' },
-          'proof.items': items('value', 'label', ['45 min', 'for every first appointment'], ['2 days', 'usual wait for a visit'], ['3', 'physiotherapists who know your name']),
-          'features.title': 'What we help with',
-          'features.text': 'If yours isn’t here, call us. We’ll say honestly whether we’re the right people.',
-          'features.items': items(
-            'name',
-            'body',
-            ['Sports injuries', 'Hands-on treatment and a way back to training that fits your next race.'],
-            ['Back and neck pain', 'We look for the cause and teach you the few exercises that matter.'],
-            ['Recovery after surgery', 'A week-by-week plan, agreed with your surgeon.'],
-          ),
-          'steps.title': 'From first call to finished',
-          'steps.items': items('name', 'body', ['Tell us what hurts', 'A short call, so you see the right person first time.'], ['Come in', 'Assessment and treatment in the same visit.'], ['Follow your plan', 'We change it as you get better.']),
-          'testimonial.quote': 'I had stopped running for two years. Eight weeks after my first visit I ran ten kilometres and slept well.',
-          'testimonial.author': 'Robin Sample',
-          'testimonial.role': 'Invented for this demo',
-          'faq.title': 'Good to know',
-          'faq.items': items('question', 'answer', ['Is a referral needed?', 'No. You can book directly, and we write to your doctor if you’d like.'], ['What should I wear?', 'Something you can move in. There is a changing room.']),
-          'cta.title': 'Tell us what hurts',
-          'cta.text': 'Book online, or write to hello@fernhill.example.com and we’ll call you back.',
-          'cta.label': 'Book a first visit',
-          'cta.link': { href: 'https://fernhill.example.com/book' },
-          'footer.text': 'Fernhill Physio, 1 Example Street. A fictional business.',
-        },
-        hiddenSections: [],
-        variables: { '--brand': '#1f5c4d', '--corner': '10px' },
+      slots: {
+        'meta.title': 'Fernhill Physio | Treatment with a plan',
+        'meta.description': 'Physiotherapy for sports injuries, back pain and recovery after surgery, with a written plan from the first visit.',
+        'brand.name': 'Fernhill Physio',
+        'header.cta.label': 'Book a visit',
+        'hero.eyebrow': 'For runners, desk workers and anyone recovering from surgery',
+        'hero.title': 'Move without thinking about it again',
+        'hero.text': 'Your first visit is a full assessment. You leave with the cause, a plan for the next weeks and exercises you can do at home.',
+        'offer.text': 'Every first visit includes a written plan',
+        'points.items': ['Assessment and treatment in the same visit', 'Exercises you can do at home', 'No referral needed'].map((name) => ({ name })),
+        'testimonial.quote': 'I had stopped running for two years. Eight weeks after my first visit I ran ten kilometres and slept well.',
+        'testimonial.author': 'Robin Sample, invented for this demo',
+        'form.link': { href: 'https://fernhill.example.com/book' },
+        'form.title': 'Tell us what hurts',
+        'form.text': 'We’ll call you back to find a time.',
+        'form.name.label': 'Full name',
+        'form.email.label': 'Email address',
+        'form.phone.label': 'Phone number',
+        'form.cta.label': 'Book a first visit',
+        'form.note': 'We only use your details to arrange your visit',
+        'steps.title': 'From first call to finished',
+        'steps.text': 'One person looks after you from the first call to the last exercise.',
+        'steps.items': items('name', 'body', ['Tell us what hurts', 'A short call, so you see the right person first time.'], ['Come in', 'Assessment and treatment in the same visit.'], ['Follow your plan', 'We change it as you get better.']),
+        'main.cta.label': 'Book a first visit',
+        'main.note': 'No referral needed',
+        'features.title': 'What we help with',
+        'features.text': 'If yours isn’t here, ask us. We’ll say honestly whether we’re the right people.',
+        'features.items': items(
+          'name',
+          'body',
+          ['Sports injuries', 'Hands-on treatment and a way back to training that fits your next race.'],
+          ['Back and neck pain', 'We look for the cause and teach you the few exercises that matter.'],
+          ['Recovery after surgery', 'A week-by-week plan, agreed with your surgeon.'],
+        ),
+        'faq.title': 'Good to know',
+        'faq.text': 'Is your question missing? Write it in the form and we’ll answer when we call.',
+        'faq.items': items('question', 'answer', ['Is a referral needed?', 'No. You can book directly, and we write to your doctor if you’d like.'], ['What should I wear?', 'Something you can move in. There is a changing room.']),
+        'cta.title': 'Ready to move again?',
+        'cta.text': 'Send us a few words about what hurts, or write to hello@fernhill.example.com.',
+        'final.cta.label': 'Book a first visit',
+        'cta.note': 'You’ll know the plan before treatment starts',
+        'usps.items': ['Sports injuries', 'Back and neck pain', 'After surgery'].map((name) => ({ name })),
+        'footer.text': 'Fernhill Physio. A fictional business.',
+        'contact.text': 'hello@fernhill.example.com · 1 Example Street',
+        'footer.secure.label': 'Your details stay with us',
       },
+      hiddenSections: HIDDEN,
+      variables: { '--brand': '#1f9d55', '--corner': '8px', '--quote-stars': '0px', '--quote-photos': '0px' },
     },
   },
   {
@@ -103,43 +113,53 @@ const EXAMPLES: Example[] = [
       tone: 'Bold and direct',
     },
     page: {
-      template: 'Launch',
-      content: {
-        slots: {
-          'meta.title': 'Tallybird | Bookkeeping for freelancers',
-          'meta.description': 'Tallybird matches receipts, sets tax aside and prepares your return. An accountant checks everything.',
-          'brand.name': 'Tallybird',
-          'hero.eyebrow': 'For freelancers who would rather be working',
-          'hero.title': 'Your books, done by Friday',
-          'hero.text': 'Forward a receipt and carry on. Tallybird finds the payment, sets the tax aside and hands your accountant a tidy quarter.',
-          'hero.cta.label': 'Start a free month',
-          'hero.cta.link': { href: 'https://tallybird.example.com/start' },
-          'features.title': 'Less admin, every week',
-          'features.text': 'It works with the bank account and the inbox you already have.',
-          'features.items': items(
-            'name',
-            'body',
-            ['Receipts match themselves', 'Forward an email or take a photo. The payment it belongs to is found for you.'],
-            ['A real accountant', 'A person with a name and a phone number checks every quarter.'],
-            ['Tax set aside', 'See every day what is yours to spend and what isn’t.'],
-          ),
-          'steps.title': 'Ready in one coffee',
-          'steps.items': items('name', 'body', ['Connect your bank', 'It can only read. Nothing can be paid from here.'], ['Forward receipts', 'From your phone or your inbox.'], ['Approve and file', 'Read the summary and press one button.']),
-          'proof.items': items('value', 'label', ['5 min', 'to connect a bank account'], ['1 price', 'with filing included']),
-          'testimonial.quote': 'I opened it in January and there was nothing left to do. I checked twice.',
-          'testimonial.author': 'Kim Placeholder',
-          'testimonial.role': 'Invented for this demo',
-          'faq.title': 'Good to know',
-          'faq.items': items('question', 'answer', ['Can it move my money?', 'No. Access to your bank is read-only.'], ['What if I’m behind?', 'Most people are. The last twelve months are sorted in your first week.']),
-          'cta.title': 'Hand over the shoebox',
-          'cta.text': 'The first month is free, and leaving takes one click.',
-          'cta.label': 'Start a free month',
-          'cta.link': { href: 'https://tallybird.example.com/start' },
-          'footer.text': 'Tallybird. A fictional product.',
-        },
-        hiddenSections: [],
-        variables: { '--brand': '#8fdcb4', '--corner': '8px' },
+      slots: {
+        'meta.title': 'Tallybird | Bookkeeping for freelancers',
+        'meta.description': 'Tallybird matches receipts, sets tax aside and prepares your return. An accountant checks everything.',
+        'brand.name': 'Tallybird',
+        'header.cta.label': 'Start free',
+        'hero.eyebrow': 'For freelancers who would rather be working',
+        'hero.title': 'Your books, done by Friday',
+        'hero.text': 'Forward a receipt and carry on. Tallybird finds the payment, sets the tax aside and hands your accountant a tidy quarter.',
+        'offer.text': 'The first month is free',
+        'points.items': ['Receipts match themselves', 'A real accountant checks every quarter', 'Filing is included in the price'].map((name) => ({ name })),
+        'testimonial.quote': 'I opened it in January and there was nothing left to do. I checked twice.',
+        'testimonial.author': 'Kim Placeholder, invented for this demo',
+        'form.link': { href: 'https://tallybird.example.com/start' },
+        'form.title': 'Start your free month',
+        'form.text': 'We’ll send a link to connect your bank.',
+        'form.name.label': 'Your name',
+        'form.email.label': 'Work email',
+        'form.phone.label': 'Phone number',
+        'form.cta.label': 'Start a free month',
+        'form.note': 'Leaving takes one click',
+        'steps.title': 'Ready in one coffee',
+        'steps.text': 'It works with the bank account and the inbox you already have.',
+        'steps.items': items('name', 'body', ['Connect your bank', 'It can only read. Nothing can be paid from here.'], ['Forward receipts', 'From your phone or your inbox.'], ['Approve and file', 'Read the summary and press one button.']),
+        'main.cta.label': 'Start a free month',
+        'main.note': 'Access to your bank is read-only',
+        'features.title': 'Less admin, every week',
+        'features.text': 'Everything between a paid invoice and a filed return, in one place.',
+        'features.items': items(
+          'name',
+          'body',
+          ['Receipts match themselves', 'Forward an email or take a photo. The payment it belongs to is found for you.'],
+          ['A real accountant', 'A person with a name and a phone number checks every quarter.'],
+          ['Tax set aside', 'See every day what is yours to spend and what isn’t.'],
+        ),
+        'faq.title': 'Good to know',
+        'faq.text': 'Anything else? Write to team@tallybird.example.com.',
+        'faq.items': items('question', 'answer', ['Can it move my money?', 'No. Access to your bank is read-only.'], ['What if I’m behind?', 'Most people are. The last twelve months are sorted in your first week.']),
+        'cta.title': 'Hand over the shoebox',
+        'cta.text': 'The first month is free, and leaving takes one click.',
+        'final.cta.label': 'Start a free month',
+        'cta.note': 'An accountant checks everything before it is filed',
+        'footer.text': 'Tallybird. A fictional product.',
+        'contact.text': 'team@tallybird.example.com',
+        'footer.secure.label': 'Your bank access is read-only',
       },
+      hiddenSections: [...HIDDEN, 'usps'],
+      variables: { '--brand': '#1f5fbf', '--corner': '16px', '--quote-stars': '0px', '--quote-photos': '0px' },
     },
   },
   {
@@ -213,14 +233,15 @@ export async function addDemo(s: Services): Promise<number> {
   return added
 }
 
-async function addProject(s: Services, owner: Actor, submissionId: Id, page: Page): Promise<Id> {
-  const template = (await s.templates.list(owner)).find((t) => t.name === page.template)?.latest
-  if (!template) throw new Error(`The sample template “${page.template}” was renamed or deleted, so its demo project can’t be made.`)
+async function addProject(s: Services, owner: Actor, submissionId: Id, content: PageContent): Promise<Id> {
+  const latest = (await s.templates.list(owner)).find((t) => t.name === TEMPLATE)?.latest
+  const template = latest && s.templates.findVersion(latest.id)
+  if (!template) throw new Error(`The sample template “${TEMPLATE}” was renamed or deleted, so the demo pages can’t be made.`)
   const { id, draftRev } = await s.projects.create(owner, { prompt: '' })
   await s.projects.updateDraft(owner, { projectId: id, rev: draftRev, patch: { submissionId, templateVersionId: template.id, step: 'review' } })
   await s.projects.confirmBuild(owner, id)
   // Nothing is being built, so the page can be written by hand.
   s.projects.settle(id, 'stopped')
-  await s.projects.updateContent(owner, { projectId: id, rev: 0, content: page.content, summary: 'Wrote the demo page' })
+  await s.projects.updateContent(owner, { projectId: id, rev: 0, content: { ...content, slots: { ...template.sample.slots, ...content.slots } }, summary: 'Wrote the demo page' })
   return id
 }

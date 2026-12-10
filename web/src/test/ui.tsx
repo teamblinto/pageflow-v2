@@ -9,12 +9,19 @@ import { ToastProvider } from '@/ui/Toast'
 const stub = (target: object, methods: Record<string, unknown>) => {
   for (const [name, value] of Object.entries(methods)) Object.defineProperty(target, name, { value, configurable: true, writable: true })
 }
+/** Opens and closes a popover at once. The browser also does it on Escape and on a click outside. */
+const toggle = (newState: 'open' | 'closed') =>
+  function (this: HTMLElement) {
+    // jsdom hides popovers but doesn't know an open one.
+    this.style.display = newState === 'open' ? 'block' : ''
+    this.dispatchEvent(Object.assign(new Event('toggle'), { newState }))
+  }
 const open = (value: boolean) =>
   function (this: HTMLDialogElement) {
     this.open = value
   }
 stub(HTMLDialogElement.prototype, { showModal: open(true), close: open(false) })
-stub(HTMLElement.prototype, { showPopover: () => undefined, hidePopover: () => undefined })
+stub(HTMLElement.prototype, { showPopover: toggle('open'), hidePopover: toggle('closed') })
 stub(Element.prototype, { scrollIntoView: () => undefined })
 stub(window, { scrollTo: () => undefined, matchMedia: (media: string) => Object.assign(new EventTarget(), { media, matches: false }) })
 

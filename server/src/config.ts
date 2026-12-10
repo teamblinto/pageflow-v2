@@ -22,7 +22,7 @@ export interface Config {
   host: string
   /** Database, files, snapshots. Backed up. */
   dataDir: string
-  /** AI logins and the signing key. Never backed up, never readable by an agent. */
+  /** AI and Figma logins and the signing key. Never backed up, never readable by an agent. */
   homeDir: string
   dbPath: string
   snapshotsDir: string
