@@ -32,9 +32,11 @@ const input = (files: TemplateFiles, o: Partial<RenderInput> = {}): RenderInput 
 describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
   let pool: RenderPool
   const render = (files: TemplateFiles, o: Partial<RenderInput> = {}): Promise<RenderResult> => pool.render(input(files, o))
-  beforeAll(() => {
+  // The first start on a new CI machine takes up to 20 seconds. Chromium itself gets 30 for it.
+  beforeAll(async () => {
     pool = new RenderPool({ executablePath: executablePath!, sandbox, log: silentLogger, timeoutMs: 6000 })
-  })
+    expect(await pool.available()).toBe(true)
+  }, 40_000)
   afterAll(() => pool.close())
 
   describe('what it finds', () => {

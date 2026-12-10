@@ -1,4 +1,4 @@
-# Checks only: nothing here deploys, pushes an image or needs a secret.
+# Checks every pull request. On main, the images that passed are then deployed: see deploy/deploy.sh.
 name: CI
 
 on:
@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A deploy is never cut off halfway. The next one waits.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -51,6 +52,12 @@ jobs:
   images:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PAGEFLOW_IMAGES: ghcr.io/${{ github.repository }}
+      PAGEFLOW_TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,3 +77,45 @@ jobs:
           npm run stack:cli -- restore "$RUNNER_TEMP/backup.tar.gz"
       - if: failure()
         run: docker compose -f deploy/compose.yaml logs --tail 200
+      - name: Publish the images that were just checked
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker compose -f deploy/compose.yaml push
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: [check, windows, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    environment:
+      name: production
+      url: https://pageflow.rightleftagency.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Deploy
+        env:
+          TOKEN: ${{ github.token }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+        run: |
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          { printf '%s\n' "$TOKEN"; tar -cz -C deploy compose.yaml seccomp-chromium.json deploy.sh; } |
+            ssh -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ServerAliveInterval=30 \
+              "root@$HOST" "$GITHUB_SHA $GITHUB_ACTOR"
+      - name: Check the addresses from outside
+        run: |
+          for host in pageflow preview.pageflow private.pageflow; do
+            curl --fail --silent --show-error --max-time 15 --retry 5 --retry-all-errors "https://$host.rightleftagency.com/healthz"
+          done
