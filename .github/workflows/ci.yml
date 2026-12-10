@@ -116,6 +116,6 @@ jobs:
               "root@$HOST" "$GITHUB_SHA $GITHUB_ACTOR"
       - name: Check the addresses from outside
         run: |
-          for host in pageflow preview.pageflow private.pageflow; do
+          for host in pageflow pages.preview.pageflow private.preview.pageflow; do
             curl --fail --silent --show-error --max-time 15 --retry 5 --retry-all-errors "https://$host.rightleftagency.com/healthz"
           done
