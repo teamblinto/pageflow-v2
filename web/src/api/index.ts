@@ -1,5 +1,5 @@
 import type { ApiClient } from '@pageflow/shared'
-import { mockClient } from './mock/client'
+import { createHttpClient } from './http/client'
 
-/** Swap this line for the HTTP client. Nothing else in the UI knows about the mock. */
-export const api: ApiClient = mockClient
+/** In mock mode, for tests, `vite.config.ts` puts `mock/index.ts` in the place of this file. */
+export const api: ApiClient = createHttpClient()

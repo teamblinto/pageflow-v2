@@ -92,6 +92,9 @@
   column-gap: var(--s12);
   margin-top: var(--s6);
 }
+.groups[aria-busy='true'] {
+  opacity: 0.4;
+}
 .group {
   break-inside: avoid;
   padding-block: var(--s4) var(--s6);

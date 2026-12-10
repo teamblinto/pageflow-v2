@@ -3,6 +3,7 @@ import type {
   AiUsageRow,
   Answers,
   AssetRef,
+  AuthMethods,
   ChangeEvent,
   ClaudeSignIn,
   CodexSignIn,
@@ -16,17 +17,19 @@ import type {
   ModelOption,
   PageContent,
   PageLink,
+  PreviewLink,
+  PreviewSource,
   ProjectDetail,
   ProjectDraftPatch,
   ProjectRevision,
   ProjectSummary,
   ProviderId,
   PublicForm,
-  PublicPage,
   PublishInput,
   SearchResult,
   ShareLink,
   Submission,
+  SubmissionSummary,
   TemplateDetail,
   TemplateFiles,
   TemplateIssue,
@@ -36,20 +39,24 @@ import type {
   ThreadSummary,
   TrashItem,
   User,
-  Visibility,
   Workspace,
 } from './types'
 
 /**
- * The only door between UI and data. The mock and the future HTTP client both
+ * The only door between UI and data. The HTTP client and the test mock both
  * implement it. Every method rejects with `ApiError`.
  */
 export interface ApiClient {
   auth: {
     /** Null when signed out. */
     me: () => Promise<User | null>
+    methods: () => Promise<AuthMethods>
+    /** The one-time link printed by setup. Rejects `expired` when it was used, replaced or is too old. */
+    checkSetupToken: (token: string) => Promise<{ workspaceName: string }>
+    createOwner: (input: { token: string; workspaceName: string; name: string; email: string; password: string }) => Promise<User>
     signIn: (input: { email: string; password: string }) => Promise<User>
-    signInWithGoogle: () => Promise<User>
+    /** Leaves the app for Google and comes back to `next`, or joins with an invite. Resolves only where no redirect is needed. */
+    signInWithGoogle: (input?: { next?: string; invite?: string }) => Promise<User>
     signOut: () => Promise<void>
     /** Resolves whether or not the address exists. */
     requestPasswordReset: (email: string) => Promise<void>
@@ -99,7 +106,7 @@ export interface ApiClient {
     setOpen: (formId: Id, open: boolean) => Promise<FormDetail>
     duplicate: (formId: Id) => Promise<FormDetail>
     remove: (formId: Id) => Promise<void>
-    submissions: (formId: Id) => Promise<Submission[]>
+    submissions: (formId: Id) => Promise<SubmissionSummary[]>
     submission: (submissionId: Id) => Promise<Submission>
     /** Permanent. Owner only. */
     purgeSubmission: (submissionId: Id) => Promise<void>
@@ -108,8 +115,11 @@ export interface ApiClient {
     /** Rejects `not_found`, or `expired` when the form is closed. */
     get: (publicId: string) => Promise<PublicForm>
     upload: (publicId: string, file: File) => Promise<FileAnswer>
-    /** `trap` comes from a hidden field that only bots fill in. */
-    submit: (input: { publicId: string; versionId: Id; answers: Answers; trap: string }) => Promise<void>
+    /**
+     * `trap` comes from a hidden field that only bots fill in. `key` is made up by the page: sending
+     * the same one again, after an answer got lost, doesn't add a second response.
+     */
+    submit: (input: { publicId: string; versionId: Id; key: string; answers: Answers; trap: string }) => Promise<void>
   }
   templates: {
     list: () => Promise<TemplateSummary[]>
@@ -125,14 +135,15 @@ export interface ApiClient {
     publishVersion: (templateId: Id, notes: string) => Promise<TemplateDetail>
     duplicate: (templateId: Id) => Promise<TemplateDetail>
     remove: (templateId: Id) => Promise<void>
-    /** Creates a version only this project can use, and pins the project to it. */
-    createProjectVersion: (projectId: Id, files: TemplateFiles) => Promise<TemplateVersion>
+    /** Creates a version only this project can use, and pins the project to it. `baseVersionId` is the one that was edited. */
+    createProjectVersion: (input: { projectId: Id; baseVersionId: Id; files: TemplateFiles }) => Promise<TemplateVersion>
   }
   projects: {
     list: () => Promise<ProjectSummary[]>
     get: (projectId: Id) => Promise<ProjectDetail>
     create: (input: { prompt: string }) => Promise<ProjectDetail>
-    updateDraft: (projectId: Id, patch: ProjectDraftPatch) => Promise<ProjectDetail>
+    /** Autosave of the setup steps. Rejects `conflict` when `rev` isn't the current `draftRev`. */
+    updateDraft: (input: { projectId: Id; rev: number; patch: ProjectDraftPatch }) => Promise<ProjectDetail>
     /** Idempotent: freezes the brief, pins the template and queues the build. */
     confirmBuild: (projectId: Id) => Promise<ProjectDetail>
     rename: (projectId: Id, name: string) => Promise<ProjectDetail>
@@ -156,8 +167,8 @@ export interface ApiClient {
     createShareLink: (projectId: Id, input: { label: string; days: number }) => Promise<ShareLink>
     revokeShareLink: (projectId: Id, shareLinkId: Id) => Promise<void>
   }
-  publicPages: {
-    get: (input: { slug: string; host: Visibility; share?: string }) => Promise<PublicPage>
+  previews: {
+    create: (source: PreviewSource) => Promise<PreviewLink>
   }
   threads: {
     /** General chats of the signed-in member. */

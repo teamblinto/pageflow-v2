@@ -1,14 +1,31 @@
-import { parse, parseFragment, serialize, type DefaultTreeAdapterTypes as T } from 'parse5'
+import { defaultTreeAdapter, parse, parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes as T, type TreeAdapter } from 'parse5'
 
 export type Node = T.Node
 export type Element = T.Element
 export type Document = T.Document
 export type ParentNode = T.ParentNode
 
-export const parseDocument = (html: string): Document =>
-  parse(html, { sourceCodeLocationInfo: true })
-export const toFragment = (html: string) => parseFragment(html)
+const MAX_ELEMENTS = 50_000
+/** One piece of text has far fewer, and a page can have hundreds of them. */
+const MAX_INLINE = 2000
+/**
+ * HTML repeats formatting tags that weren't closed in every block after them, so a small file
+ * can describe billions of elements. Throws a RangeError, like nesting that is too deep.
+ */
+function limited(max: number): TreeAdapter<T.DefaultTreeAdapterMap> {
+  let left = max
+  return {
+    ...defaultTreeAdapter,
+    createElement: (tagName, namespace, attrs) => {
+      if (left-- <= 0) throw new RangeError('This HTML has too many elements.')
+      return defaultTreeAdapter.createElement(tagName, namespace, attrs)
+    },
+  }
+}
+export const parseDocument = (html: string): Document => parse(html, { sourceCodeLocationInfo: true, treeAdapter: limited(MAX_ELEMENTS) })
+export const toFragment = (html: string) => parseFragment(html, { treeAdapter: limited(MAX_INLINE) })
 export const toHtml = (node: ParentNode): string => serialize(node)
+export const toOuterHtml = (el: Element): string => serializeOuter(el)
 
 export const isElement = (node: Node): node is Element => 'tagName' in node
 export const elementsOf = (node: ParentNode): Element[] => node.childNodes.filter(isElement)
@@ -67,6 +84,7 @@ export function find(node: ParentNode, tagName: string): Element | null {
   return found
 }
 
+export const isExternal = (url: string) => /^(https?:)?\/\//i.test(url.trim())
 const SAFE_LINK = /^(https?:\/\/|mailto:|tel:|#)/i
 /** True for the link schemes a page may use. */
 export const isSafeLink = (href: string) => SAFE_LINK.test(href.trim())

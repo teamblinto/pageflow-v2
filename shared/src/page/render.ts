@@ -2,7 +2,7 @@ import type { ListItemValue, PageContent, SlotValue, TemplateFiles } from '../ty
 import { attr, cloneElement, elementsOf, find, isSafeImage, isSafeLink, parseDocument, sanitizeInline, setAttr, setChildren, setText, toFragment, toHtml, walk } from './dom'
 import type { Element, ParentNode } from './dom'
 import { isImage, isLink, isList } from './content'
-import { SLOT_ATTRS, skeletonOf } from './template'
+import { SLOT_ATTRS, linkAttr, skeletonOf } from './template'
 
 function fillScalar(el: Element, get: (key: string) => SlotValue | undefined): void {
   const text = attr(el, SLOT_ATTRS.text)
@@ -31,7 +31,7 @@ function fillScalar(el: Element, get: (key: string) => SlotValue | undefined): v
   const link = attr(el, SLOT_ATTRS.link)
   if (link !== null) {
     const value = get(link)
-    if (isLink(value) && isSafeLink(value.href)) setAttr(el, 'href', value.href)
+    if (isLink(value) && isSafeLink(value.href)) setAttr(el, linkAttr(el), value.href)
   }
 }
 
@@ -76,13 +76,55 @@ export function fillTemplate(files: TemplateFiles, content: PageContent): string
   return toHtml(doc)
 }
 
+/** Lists that allow no items leave nothing on the page to compare. */
+export const emptyLists = (content: PageContent): string[] => Object.keys(content.slots).filter((key) => isList(content.slots[key]) && content.slots[key].length === 0)
+
 /** True when the rendered page differs from its template only in slot values. */
 export function conformsToTemplate(html: string, files: TemplateFiles, content: PageContent): boolean {
-  return skeletonOf(html) === skeletonOf(files['index.html'], content.hiddenSections)
+  return skeletonOf(html, { page: true }) === skeletonOf(files['index.html'], { hiddenSections: content.hiddenSections, emptyLists: emptyLists(content) })
 }
 
 /** Blocks every outside connection, also when the document is opened directly. */
-const CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"
+const csp = (images: string) =>
+  `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:${images ? ` ${images}` : ''}; font-src data:; base-uri 'none'; form-action 'none'`
+
+const MEDIA = '/media/'
+/** Uploaded images are stored as `/media/<file>`. Each page host serves them somewhere else. */
+function moveMedia(doc: ParentNode, base: string): void {
+  walk(doc, (el) => {
+    const src = el.tagName === 'img' ? attr(el, 'src') : null
+    if (src?.startsWith(MEDIA)) setAttr(el, 'src', base + src.slice(MEDIA.length))
+  })
+}
+const VARIABLE_VALUE = /^[#\w\s.,%()/'"-]*$/
+function variableStyle(content: PageContent): string {
+  const variables = Object.entries(content.variables)
+    .filter(([name, value]) => /^--[\w-]+$/.test(name) && VARIABLE_VALUE.test(value))
+    .map(([name, value]) => `${name}:${value}`)
+    .join(';')
+  return variables && `<style>:root{${variables}}</style>`
+}
+const add = (parent: ParentNode, html: string, first = false) => {
+  const nodes = toFragment(html).childNodes
+  setChildren(parent, first ? [...nodes, ...parent.childNodes] : [...parent.childNodes, ...nodes])
+}
+
+/**
+ * The page as visitors get it: the filled template, with its own CSS and JS as separate,
+ * unchanged files under `base`, and uploaded images under `${base}media/`.
+ */
+export function renderPublished(files: TemplateFiles, content: PageContent, base: string): string {
+  const doc = parseDocument(fillTemplate(files, content))
+  walk(doc, (el) => {
+    if (el.tagName === 'link' && attr(el, 'href') === 'styles.css') setAttr(el, 'href', `${base}styles.css`)
+    else if (el.tagName === 'script' && attr(el, 'src') === 'script.js') setAttr(el, 'src', `${base}script.js`)
+  })
+  moveMedia(doc, `${base}media/`)
+  const head = find(doc, 'head')
+  const variables = variableStyle(content)
+  if (head && variables) add(head, variables)
+  return toHtml(doc)
+}
 
 /**
  * Preview-only helper, never part of the page. Reports scroll position, follows
@@ -109,10 +151,11 @@ if(e.data.type==='pf:reveal'){var s=document.querySelector('[data-pf-section="'+
 addEventListener('load',function(){send({type:'ready'})});
 })();`
 
-const VARIABLE_VALUE = /^[#\w\s.,%()/'"-]*$/
-
-/** One self-contained document, ready for `<iframe sandbox="allow-scripts" srcdoc>`. */
-export function renderPage(files: TemplateFiles, content: PageContent): string {
+/**
+ * One self-contained document for a sandboxed frame. `media` is the full address that
+ * replaces `/media/`; without it only images inside the content load.
+ */
+export function renderPage(files: TemplateFiles, content: PageContent, media = ''): string {
   const doc = parseDocument(fillTemplate(files, content))
   const head = find(doc, 'head')
   const body = find(doc, 'body')
@@ -127,17 +170,11 @@ export function renderPage(files: TemplateFiles, content: PageContent): string {
       setText(el, `addEventListener('DOMContentLoaded',function(){\n${files['script.js'].replace(/<\/script/gi, '<\\/script')}\n});`)
     }
   })
-  const variables = Object.entries(content.variables)
-    .filter(([name, value]) => /^--[\w-]+$/.test(name) && VARIABLE_VALUE.test(value))
-    .map(([name, value]) => `${name}:${value}`)
-    .join(';')
-  const add = (parent: ParentNode, html: string, first = false) => {
-    const nodes = toFragment(html).childNodes
-    setChildren(parent, first ? [...nodes, ...parent.childNodes] : [...parent.childNodes, ...nodes])
-  }
+  if (media) moveMedia(doc, media)
+  const variables = variableStyle(content)
   if (head) {
-    add(head, `<meta http-equiv="Content-Security-Policy" content="${CSP}">`, true)
-    if (variables) add(head, `<style>:root{${variables}}</style>`)
+    add(head, `<meta http-equiv="Content-Security-Policy" content="${csp(media)}">`, true)
+    if (variables) add(head, variables)
   }
   if (body) add(body, `<script>${BRIDGE}</script>`)
   return toHtml(doc)

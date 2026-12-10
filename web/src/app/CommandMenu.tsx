@@ -1,4 +1,4 @@
-import type { AssetKind, SearchResult } from '@pageflow/shared'
+import { MAX, type AssetKind, type SearchResult } from '@pageflow/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { ClipboardList, FileText, FolderOpen, Home, LayoutTemplate, MessageSquare, Moon, Plus, Search, Settings, Sun, UserPlus } from 'lucide-react'
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -131,6 +131,7 @@ function CommandList({ close }: { close: () => void }) {
           aria-label="Search or run a command"
           placeholder="Search or run a command"
           autoComplete="off"
+          maxLength={MAX.search}
           spellCheck={false}
           // Opening the menu is a request to type.
           // eslint-disable-next-line jsx-a11y/no-autofocus

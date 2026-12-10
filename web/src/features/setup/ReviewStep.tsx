@@ -1,10 +1,11 @@
-import type { BriefAnswer, ProjectDetail } from '@pageflow/shared'
+import { MAX, type BriefAnswer, type ProjectDetail } from '@pageflow/shared'
 import { Plus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button, IconButton, LinkButton } from '@/ui/Button'
 import { Skeleton } from '@/ui/Feedback'
 import { Field, Input, Textarea } from '@/ui/Field'
 import { useToast } from '@/ui/Toast'
+import { tooLong } from '../auth/validate'
 import css from './setup.module.css'
 import { Thumbnail } from './TemplateStep'
 import type { SetupDraft } from './useSetupDraft'
@@ -20,8 +21,8 @@ export function ReviewStep({ project, draft, error, onChangeTemplate }: ReviewSt
   return (
     <div className={css.columns}>
       <div className={css.main}>
-        <NameField key={project.name} name={project.name} onSave={(name) => void draft.save({ name })} />
-        <Field label="What should the page do?" error={error}>
+        <NameField draft={draft} />
+        <Field label="What should the page do?" error={tooLong(draft.prompt, MAX.prompt) ?? error}>
           {(p) => <Textarea {...p} rows={3} value={draft.prompt} onChange={(e) => draft.change({ prompt: e.target.value })} />}
         </Field>
         <Answers draft={draft} client={project.clientName} />
@@ -41,12 +42,27 @@ export function ReviewStep({ project, draft, error, onChangeTemplate }: ReviewSt
   )
 }
 
-/** Saved when left, because an empty name falls back to a default. */
-function NameField({ name, onSave }: { name: string; onSave: (name: string) => void }) {
-  const [value, setValue] = useState(name)
+/** Shows exactly what is typed until it is left. A project always has a name, so an empty field keeps the one from before. */
+function NameField({ draft }: { draft: SetupDraft }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const before = useRef(draft.name)
   return (
     <Field label="Project name">
-      {(p) => <Input {...p} maxLength={120} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => (value.trim() && value.trim() !== name ? onSave(value.trim()) : setValue(name))} />}
+      {(p) => (
+        <Input
+          {...p}
+          maxLength={MAX.projectName}
+          value={typed ?? draft.name}
+          onFocus={() => {
+            before.current = draft.name
+          }}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            draft.change({ name: e.target.value.trim() || before.current })
+          }}
+          onBlur={() => setTyped(null)}
+        />
+      )}
     </Field>
   )
 }
@@ -83,8 +99,8 @@ function Answers({ draft, client }: { draft: SetupDraft; client: string | null }
           {answers.map((a, i) => (
             <li key={a.id} data-answer={a.id}>
               <div>
-                {isExtra(a) && <Field label="Topic">{(p) => <Input {...p} placeholder="Opening hours" value={a.label} onChange={(e) => edit(a.id, { label: e.target.value })} />}</Field>}
-                <Field label={isExtra(a) ? 'Detail' : a.label}>{(p) => <Textarea {...p} rows={1} value={a.value} onChange={(e) => edit(a.id, { value: e.target.value })} />}</Field>
+                {isExtra(a) && <Field label="Topic">{(p) => <Input {...p} maxLength={MAX.briefLabel} placeholder="Opening hours" value={a.label} onChange={(e) => edit(a.id, { label: e.target.value })} />}</Field>}
+                <Field label={isExtra(a) ? 'Detail' : a.label} error={tooLong(a.value, MAX.briefAnswer)}>{(p) => <Textarea {...p} rows={1} value={a.value} onChange={(e) => edit(a.id, { value: e.target.value })} />}</Field>
               </div>
               <IconButton label={`Remove ${a.label || 'this detail'}`} size="sm" onClick={() => remove(a, i)}><X size={16} aria-hidden /></IconButton>
             </li>

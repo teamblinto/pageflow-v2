@@ -15,15 +15,15 @@ const frame = (page: Page) => page.locator('iframe[data-shown="true"]').first()
 
 const screens: Screen[] = [
   { name: 'sign-in', path: '/sign-in', signedOut: true, ready: heading(/sign in/i) },
+  { name: 'sign-in-problem', path: '/sign-in?error=google_unknown', signedOut: true, ready: (p) => p.getByText('No member uses this Google account') },
+  { name: 'owner-setup', path: '/setup/owner-setup', signedOut: true, ready: (p) => p.getByLabel('Workspace name') },
+  { name: 'owner-setup-expired', path: '/setup/used', signedOut: true, ready: heading('This setup link no longer works') },
   { name: 'forgot-password', path: '/forgot-password', signedOut: true, ready: heading(/password/i) },
   { name: 'reset-password', path: '/reset-password/reset-maya', signedOut: true, ready: (p) => p.getByLabel(/password/i).first() },
   { name: 'invite', path: '/invite/welcome-sofia', signedOut: true, ready: (p) => p.getByLabel(/name/i).first() },
   { name: 'invite-expired', path: '/invite/expired-invite', signedOut: true, ready: heading(/./) },
   { name: 'public-form', path: '/f/landing-brief-7k2m', signedOut: true, ready: (p) => p.getByRole('textbox').first() },
   { name: 'public-form-closed', path: '/f/brand-2025-z1hc', signedOut: true, ready: heading(/./) },
-  { name: 'public-page', path: '/p/ledgerly', signedOut: true, ready: frame },
-  { name: 'shared-page', path: '/private/harbour-and-oak?share=review-harbour', signedOut: true, ready: frame },
-  { name: 'page-not-available', path: '/private/harbour-and-oak?share=old-harbour', signedOut: true, ready: heading(/available/i) },
   { name: 'dashboard', path: '/', ready: (p) => p.getByText('Harbour & Oak').first() },
   { name: 'setup-brief', path: '/projects/prj_wren/setup', ready: (p) => p.getByRole('radio', { name: /Brightwell/ }), open: async (p) => p.getByRole('button', { name: /^(Back|Brief)/ }).first().click() },
   { name: 'setup-template', path: '/projects/prj_wren/setup', ready: (p) => p.getByRole('radio', { name: /Practice/ }) },

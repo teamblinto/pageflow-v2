@@ -1,3 +1,4 @@
+import { MAX } from '@pageflow/shared'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
 import { keys, queryClient, useAction } from '@/api/queries'
@@ -53,7 +54,7 @@ function Details() {
               {...control}
               name="name"
               autoComplete="name"
-              maxLength={80}
+              maxLength={MAX.personName}
               value={name}
               onChange={(e) => {
                 setEdited(e.target.value)

@@ -1,8 +1,7 @@
 import type { TemplateSummary } from '@pageflow/shared'
 import { useNavigate } from '@tanstack/react-router'
-import { useRef } from 'react'
 import { api } from '@/api'
-import { useAction, useWorkspace } from '@/api/queries'
+import { useAction } from '@/api/queries'
 import { useConfirm } from '@/ui/Dialog'
 import { useToast } from '@/ui/Toast'
 
@@ -33,19 +32,4 @@ export function useTemplateActions(onRemoved: () => void) {
       if (ok) remove.mutate(template)
     },
   }
-}
-
-/** Starts a project with this version already chosen. */
-export function useStartProject() {
-  const navigate = useNavigate()
-  const workspace = useWorkspace()
-  // Trying again after a failure continues with the same project.
-  const started = useRef<string | null>(null)
-  return useAction(
-    async (versionId: string) => {
-      started.current ??= (await api.projects.create({ prompt: workspace.data?.defaultPrompt ?? '' })).id
-      return api.projects.updateDraft(started.current, { templateVersionId: versionId })
-    },
-    { onSuccess: (project) => void navigate({ to: '/projects/$projectId/setup', params: { projectId: project.id } }) },
-  )
 }

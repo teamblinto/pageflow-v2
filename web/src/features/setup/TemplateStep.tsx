@@ -1,4 +1,4 @@
-import { renderPage, type ProjectDetail, type TemplateSummary, type TemplateVersion } from '@pageflow/shared'
+import type { PreviewSource, ProjectDetail, TemplateSummary, TemplateVersion } from '@pageflow/shared'
 import { useId, useMemo, useState } from 'react'
 import { useTemplates } from '@/api/queries'
 import { useIsMobile } from '@/lib/useMedia'
@@ -74,8 +74,7 @@ function Picker({ templates, project, draft, error }: { templates: Ready[]; proj
 }
 
 export function Thumbnail({ version }: { version: TemplateVersion }) {
-  const html = useMemo(() => renderPage(version.files, version.sample), [version])
-  return <PageThumbnail html={html} className={css.templatePicture} />
+  return <PageThumbnail source={{ kind: 'version', versionId: version.id }} className={css.templatePicture} />
 }
 
 interface TemplatePreviewProps {
@@ -89,7 +88,8 @@ function TemplatePreview({ template, version, chosen, onClose, onChoose }: Templ
   const isMobile = useIsMobile()
   const [picked, setSize] = useState<PageSize | null>(null)
   const size = picked ?? (isMobile ? 'mobile' : 'desktop')
-  const html = useMemo(() => version && renderPage(version.files, version.sample), [version])
+  const versionId = version?.id
+  const source = useMemo((): PreviewSource | null => (versionId ? { kind: 'version', versionId } : null), [versionId])
   return (
     <Dialog
       open={template !== null}
@@ -106,7 +106,7 @@ function TemplatePreview({ template, version, chosen, onClose, onChoose }: Templ
         )
       }
     >
-      {html && <PageStage className={css.dialogStage} size={size} html={html} title={`${template?.name ?? 'Template'}, sample page`} />}
+      {source && <PageStage key={versionId} className={css.dialogStage} size={size} source={source} title={`${template?.name ?? 'Template'}, sample page`} />}
     </Dialog>
   )
 }

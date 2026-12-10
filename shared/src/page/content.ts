@@ -1,5 +1,5 @@
 import type { ImageValue, LinkValue, ListItemValue, PageContent, SlotDef, SlotManifest, SlotValue } from '../types'
-import { cleanText, isSafeImage, isSafeLink, textOf, toFragment } from './dom'
+import { cleanText, isSafeImage, isSafeLink, textOf, toFragment, walk } from './dom'
 
 export { isSafeLink }
 
@@ -13,8 +13,21 @@ export interface ContentIssue {
   message: string
 }
 
-const visibleLength = (def: SlotDef, value: string) =>
-  def.type === 'rich' ? cleanText(textOf(toFragment(value))).length : value.length
+/** Tags and link addresses that may come on top of the text itself. */
+const MAX_FORMATTING = 6000
+
+/** What a visitor sees of rich text. A line break takes room like a character does. */
+function visibleText(html: string): string {
+  const fragment = toFragment(html)
+  let breaks = 0
+  walk(fragment, (el) => void (el.tagName === 'br' && breaks++))
+  const text = cleanText(textOf(fragment))
+  return text && text + '\n'.repeat(breaks)
+}
+
+/** True when a slot isn't on the page at all. One name can be used in several sections. */
+export const isHiddenSlot = (def: SlotDef, content: Pick<PageContent, 'hiddenSections'>): boolean =>
+  [def.section, ...(def.alsoIn ?? [])].every((section) => section !== null && content.hiddenSections.includes(section))
 
 function checkSlot(def: SlotDef, value: SlotValue | undefined, path: string): ContentIssue[] {
   const issue = (message: string): ContentIssue[] => [{ path, message }]
@@ -22,8 +35,11 @@ function checkSlot(def: SlotDef, value: SlotValue | undefined, path: string): Co
     case 'text':
     case 'rich': {
       if (typeof value !== 'string') return issue(`${def.label} must be text.`)
-      if (def.required && !value.trim()) return issue(`${def.label} is empty.`)
-      const length = visibleLength(def, value)
+      // Checked before anything reads it as HTML, which takes far longer than its length suggests.
+      if (def.type === 'rich' && value.length > (def.maxLength ?? 0) + MAX_FORMATTING) return issue(`${def.label} has too much formatting.`)
+      const visible = def.type === 'rich' ? visibleText(value) : value
+      const { length } = visible
+      if (def.required && !visible.trim()) return issue(`${def.label} is empty.`)
       if (def.maxLength && length > def.maxLength) return issue(`${def.label} is ${length} characters. The limit is ${def.maxLength}.`)
       return []
     }
@@ -39,7 +55,12 @@ function checkSlot(def: SlotDef, value: SlotValue | undefined, path: string): Co
       if (!isList(value)) return issue(`${def.label} must be a list.`)
       if (def.minItems && value.length < def.minItems) return issue(`${def.label} needs at least ${def.minItems} items.`)
       if (def.maxItems && value.length > def.maxItems) return issue(`${def.label} allows up to ${def.maxItems} items.`)
-      return value.flatMap((item, i) => (def.fields ?? []).flatMap((field) => checkSlot(field, item[field.key], `${path}[${i}].${field.key}`)))
+      return value.flatMap((item, i) => [
+        ...Object.keys(item)
+          .filter((key) => !def.fields?.some((field) => field.key === key))
+          .map((key) => ({ path: `${path}[${i}].${key}`, message: `Items in ${def.label} have no “${key}”.` })),
+        ...(def.fields ?? []).flatMap((field) => checkSlot(field, item[field.key], `${path}[${i}].${field.key}`)),
+      ])
     }
   }
 }
@@ -50,7 +71,7 @@ export function validateContent(manifest: SlotManifest, content: PageContent): C
   const known = new Set(manifest.slots.map((s) => s.key))
   for (const key of Object.keys(content.slots)) if (!known.has(key)) issues.push({ path: key, message: `The template has no slot “${key}”.` })
   for (const def of manifest.slots) {
-    if (def.section && content.hiddenSections.includes(def.section)) continue
+    if (isHiddenSlot(def, content)) continue
     issues.push(...checkSlot(def, content.slots[def.key], def.key))
   }
   for (const key of content.hiddenSections) {

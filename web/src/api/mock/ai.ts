@@ -77,11 +77,8 @@ export function assertAiAvailable(db: Db, userId: Id, modelId: string): void {
   const provider = modelId.startsWith('codex') ? 'codex' : 'claude'
   const name = provider === 'codex' ? 'Codex' : 'Claude'
   const connection = db.connections.find((c) => c.provider === provider)
-  if (connection?.status === 'expired') throw new ApiError('ai_unavailable', `The ${name} sign-in has expired. Reconnect it in Settings.`)
-  if (connection?.status === 'limited') {
-    const time = connection.resetsAt ? new Date(connection.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'later'
-    throw new ApiError('ai_limit', `The ${name} plan limit is reached. It resets at ${time}.`)
-  }
+  if (connection?.status === 'expired') throw new ApiError('ai_unavailable', `The ${name} sign-in has expired. You can use ${name} again once it is reconnected.`)
+  if (connection?.status === 'limited') throw new ApiError('ai_limit', `The ${name} plan limit is reached. You can use ${name} again when the limit resets.`)
   if (connection?.status !== 'connected') throw new ApiError('ai_unavailable', `${name} isn’t connected. The owner can connect it in Settings.`)
 }
 
@@ -261,7 +258,7 @@ function perform(run: Run, work: (turn: Turn) => Promise<Run['status'] | void>, 
     } catch (error) {
       await finish()
       if (error instanceof Stopped) await turn.close('stopped', null, ...events)
-      else await turn.close('failed', { code: error instanceof ApiError ? error.code : 'network', message: error instanceof ApiError ? error.message : 'The reply stopped unexpectedly.' }, ...events)
+      else await turn.close('failed', { code: error instanceof ApiError ? error.code : 'network', message: error instanceof ApiError ? error.message : 'The reply stopped unexpectedly. Everything done so far is saved. Try again to go on from there.' }, ...events)
     } finally {
       stopped.delete(run.id)
     }

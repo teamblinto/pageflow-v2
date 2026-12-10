@@ -1,4 +1,4 @@
-import { readTemplate, renderPage, type TemplateDetail } from '@pageflow/shared'
+import { readTemplate, type PreviewSource, type SlotManifest, type TemplateDetail } from '@pageflow/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { Copy, Ellipsis, Pencil, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -9,11 +9,13 @@ import { useIsMobile } from '@/lib/useMedia'
 import { Button, IconButton, LinkButton } from '@/ui/Button'
 import { ErrorState, Loaded, Skeleton, Time } from '@/ui/Feedback'
 import { Menu } from '@/ui/Popover'
+import { useStartProject } from '../setup/useStartProject'
 import css from './detail.module.css'
 import { DetailsDialog } from './DetailsDialog'
 import { EditableContent } from './EditableContent'
 import { SizedPreview, SizeSwitch, type PreviewSize } from './SizedPreview'
-import { useStartProject, useTemplateActions } from './useTemplateActions'
+import { useTemplateActions } from './useTemplateActions'
+import { useTemplateVersion } from './useTemplateVersion'
 
 const back = { link: { to: '/templates' }, label: 'Templates' } as const
 
@@ -52,12 +54,15 @@ function Detail({ template }: { template: TemplateDetail }) {
   const { id, name, latest, versions, draft } = template
   const showDraft = draft !== null && (chosen === DRAFT || !latest)
   const version = showDraft ? null : (versions.find((v) => v.id === chosen) ?? latest)
-  const files = version?.files ?? draft?.files ?? null
-  const page = useMemo(() => {
-    if (!files) return null
-    const { manifest, sample } = readTemplate(files['index.html'])
-    return { manifest, html: renderPage(files, sample) }
-  }, [files])
+  const files = version ? null : (draft?.files ?? null)
+  const versionId = version?.id
+  const older = useTemplateVersion(versionId && versionId !== latest?.id ? versionId : null)
+  const known = versionId === latest?.id ? latest?.manifest : older.data?.manifest
+  const manifest = useMemo(() => (files ? readTemplate(files['index.html']).manifest : (known ?? null)), [files, known])
+  // The list from before holds the place of the next one, so the page doesn't jump.
+  const [shown, setShown] = useState<SlotManifest | null>(manifest)
+  if (manifest && manifest !== shown) setShown(manifest)
+  const source = useMemo((): PreviewSource | null => (versionId ? { kind: 'version', versionId } : files && { kind: 'files', files }), [versionId, files])
   const author = (userId: string) => (members ? `${members.find((m) => m.id === userId)?.name ?? 'A former member'} · ` : '')
   const label = version ? `Version ${version.number}` : 'Draft'
   const rows = [
@@ -83,7 +88,7 @@ function Detail({ template }: { template: TemplateDetail }) {
             {latest ? 'Edit code' : 'Continue editing'}
           </LinkButton>
           {latest && (
-            <Button variant="primary" loading={start.isPending} onClick={() => start.mutate((version ?? latest).id)}>
+            <Button variant="primary" loading={start.isPending} onClick={() => start.mutate({ templateVersionId: (version ?? latest).id })}>
               {version && version.id !== latest.id ? `Use version ${version.number}` : 'Use template'}
             </Button>
           )}
@@ -112,7 +117,7 @@ function Detail({ template }: { template: TemplateDetail }) {
             </h2>
             <SizeSwitch value={size} onChange={setSize} />
           </div>
-          {page && <SizedPreview html={page.html} title={`${name}, ${label.toLowerCase()}`} size={size} className={css.frame} />}
+          {source && <SizedPreview source={source} title={`${name}, ${label.toLowerCase()}`} size={size} className={css.frame} />}
         </section>
         <section aria-labelledby="versions" className={css.versions}>
           <h2 id="versions">Versions</h2>
@@ -136,7 +141,7 @@ function Detail({ template }: { template: TemplateDetail }) {
           <p className={css.hint}>{latest ? 'Projects keep the version they were built with.' : 'Publish a first version to use this template in projects.'}</p>
         </section>
       </div>
-      {page && <EditableContent manifest={page.manifest} />}
+      {!manifest && older.error ? <ErrorState error={older.error} onRetry={() => void older.refetch()} /> : shown && <EditableContent manifest={shown} loading={!manifest} />}
       {editing && <DetailsDialog template={template} onClose={() => setEditing(false)} />}
     </Page>
   )

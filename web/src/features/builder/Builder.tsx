@@ -1,9 +1,9 @@
-import { renderPage, type ProjectDetail, type ThreadDetail } from '@pageflow/shared'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ProjectDetail, ThreadDetail } from '@pageflow/shared'
+import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
-import { keys, useAction, useModels, useRevisions, useThread } from '@/api/queries'
+import { keys, latestThread, storeSaved, useAction, useModels, useRevisions, useThread } from '@/api/queries'
 import { useAiProblem } from '@/chat/aiProblem'
 import { usableModel } from '@/chat/Composer'
 import { useIsMobile } from '@/lib/useMedia'
@@ -21,7 +21,7 @@ import { HistoryPanel } from './HistoryPanel'
 import { PageStage, type PageSize } from './PageStage'
 import { TopBar } from './TopBar'
 import { useContentDraft } from './useContentDraft'
-import { useSettled } from './useSettled'
+import { useStageSource } from './useStageSource'
 
 type Panel = 'chat' | 'content' | 'history'
 
@@ -39,6 +39,8 @@ export function Builder({ project }: { project: ProjectDetail }) {
   const [panel, setPanel] = useState<Panel>('chat')
   /** Phones show the panel or the page. */
   const [onPage, setOnPage] = useState(false)
+  /** Where History was opened. */
+  const [origin, setOrigin] = useState<{ panel: Panel; onPage: boolean }>({ panel: 'chat', onPage: false })
   const [chosenSize, setSize] = useState<PageSize | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
   const [groups, setGroups] = useState<ReadonlySet<string>>(() => new Set(project.templateVersion?.manifest.sections.slice(0, 1).map((s) => s.key)))
@@ -53,7 +55,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
   const building = project.status === 'building'
   const busy = building || run !== null
   const draft = useContentDraft(project, busy)
-  const setProject = (next: ProjectDetail) => client.setQueryData(keys.project(id), next)
+  const setProject = (next: ProjectDetail) => storeSaved(client, keys.project(id), next)
 
   // Work started in a tab that has since closed sends no events, so ask.
   useEffect(() => {
@@ -76,12 +78,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
 
   // ── The page on the stage ──────────────────────────────────────────────
   const revision = viewing === null ? undefined : revisions.data?.find((r) => r.rev === viewing)
-  const otherVersion = revision && revision.templateVersionId !== project.templateVersion?.id ? revision.templateVersionId : null
-  const oldTemplate = useQuery({ queryKey: keys.templateVersion(otherVersion ?? ''), queryFn: () => api.templates.version(otherVersion ?? ''), enabled: otherVersion !== null })
-  const version = otherVersion ? oldTemplate.data : project.templateVersion
-  const content = revision?.content ?? draft.content
-  const source = useSettled(useMemo(() => (version && content ? { files: version.files, content } : null), [version, content]), 200)
-  const html = useMemo(() => source && renderPage(source.files, source.content), [source])
+  const source = useStageSource(project, draft.content, viewing)
   const manifest = project.templateVersion?.manifest
   const reveal = viewing !== null ? null : (run?.progress?.section ?? focused)
   // A finished build is read from the top, not from where the writing ended.
@@ -103,8 +100,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
   }, {
     onSuccess: (next) => {
       setViewing(null)
-      // Streaming may already be ahead of this answer.
-      client.setQueryData<ThreadDetail>(keys.thread(next.id), (now) => (now && now.messages.length > next.messages.length ? now : next))
+      client.setQueryData<ThreadDetail>(keys.thread(next.id), (now) => latestThread(now, next))
     },
   })
   const restore = useAction(async (rev: number) => {
@@ -126,6 +122,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
 
   const show = (next: Panel) => {
     if (next === 'content') setViewing(null)
+    if (next === 'history' && panel !== 'history') setOrigin({ panel, onPage })
     setPanel(next)
     setOnPage(false)
   }
@@ -141,7 +138,8 @@ export function Builder({ project }: { project: ProjectDetail }) {
     setOnPage(true)
   }
   const closeHistory = () => {
-    setPanel('chat')
+    setPanel(origin.panel)
+    setOnPage(origin.onPage)
     setViewing(null)
     focusHistory()
   }
@@ -229,7 +227,7 @@ export function Builder({ project }: { project: ProjectDetail }) {
               <Button size="sm" disabled={busy || !revision} loading={restore.isPending} onClick={() => restore.mutate(viewing)}>{busy ? 'Restore when the AI finishes' : 'Restore'}</Button>
             </div>
           )}
-          {html && <PageStage className={css.stage} size={size} html={html} title={`${project.name}, page preview`} reveal={reveal} toTop={builds} onLink={openLink} />}
+          {source && <PageStage className={css.stage} size={size} source={source} title={`${project.name}, page preview`} reveal={reveal} toTop={builds} onLink={openLink} />}
         </section>
       </main>
       {isMobile && (

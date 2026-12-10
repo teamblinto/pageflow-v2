@@ -69,6 +69,13 @@ export class DraftStore {
     return this.#running
   }
 
+  /** The server can be reached again. */
+  async retry(): Promise<boolean> {
+    // One that is still running may have started before that.
+    await this.#running
+    return this.#state.status === 'failed' ? this.flush() : this.#state.status === 'saved'
+  }
+
   async #run(): Promise<boolean> {
     let sent: FormSchema
     do {

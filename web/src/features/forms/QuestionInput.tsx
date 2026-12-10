@@ -2,8 +2,8 @@ import type { AnswerValue, FileAnswer, FormField } from '@pageflow/shared'
 import { useId } from 'react'
 import { Button } from '@/ui/Button'
 import { Checkbox, Field, Input, Radio, Select, Textarea } from '@/ui/Field'
-import { autocompleteFor } from './answers'
-import { FileInput } from './FileInput'
+import { autocompleteFor, lengthProblem } from './answers'
+import { FileInput, type Waiting } from './FileInput'
 import css from './respondent.module.css'
 import { filledOptions } from './schema'
 
@@ -16,8 +16,8 @@ interface QuestionInputProps {
   onChange: (next: AnswerChange) => void
   error?: string | undefined
   upload: Upload
-  /** Called with +1 and -1 around each upload. */
-  onUploading?: (delta: number) => void
+  /** Files that aren't part of the answer yet. Must stay the same function. */
+  onWaiting?: ((fieldId: string, waiting: Waiting) => void) | undefined
   /** Level of section headings. */
   sectionAs?: 'h2' | 'h3'
 }
@@ -33,7 +33,7 @@ const INPUTS = {
 } as const
 
 /** One question as a client sees it. The public page, the preview and the editor all use this. */
-export function QuestionInput({ field, value, onChange, error, upload, onUploading, sectionAs: Heading = 'h2' }: QuestionInputProps) {
+export function QuestionInput({ field, value, onChange, error, upload, onWaiting, sectionAs: Heading = 'h2' }: QuestionInputProps) {
   const text = typeof value === 'string' ? value : ''
   if (field.type === 'section')
     return (
@@ -44,9 +44,9 @@ export function QuestionInput({ field, value, onChange, error, upload, onUploadi
     )
   if (field.type === 'choice' || field.type === 'checkboxes') return <ChoiceQuestion {...{ field, value, onChange, error }} />
   return (
-    <Field label={field.label} hint={field.help} error={error} required={field.required} optional={!field.required} className={css.question}>
+    <Field label={field.label} hint={field.help} error={error ?? lengthProblem(field, text)} required={field.required} optional={!field.required} className={css.question}>
       {(control) => {
-        if (field.type === 'file') return <FileInput control={control} value={value} onChange={onChange} upload={upload} onUploading={onUploading} />
+        if (field.type === 'file') return <FileInput fieldId={field.id} control={control} value={value} onChange={onChange} upload={upload} onWaiting={onWaiting} />
         if (field.type === 'long_text') return <Textarea {...control} rows={4} placeholder={field.placeholder} value={text} onChange={(e) => onChange(e.target.value)} />
         if (field.type === 'dropdown')
           return (

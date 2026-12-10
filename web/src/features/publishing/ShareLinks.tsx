@@ -1,4 +1,4 @@
-import type { PageLink } from '@pageflow/shared'
+import { MAX, type PageLink } from '@pageflow/shared'
 import { useState } from 'react'
 import { api } from '@/api'
 import { useAction, useWorkspace } from '@/api/queries'
@@ -39,7 +39,7 @@ export function ShareLinks({ link }: { link: PageLink }) {
           if (!create.isPending) create.mutate({ label, days: days ?? usual })
         }}
       >
-        <Field label="Link name">{(p) => <Input {...p} placeholder="Client review" maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />}</Field>
+        <Field label="Link name">{(p) => <Input {...p} placeholder="Client review" maxLength={MAX.shareLabel} value={label} onChange={(e) => setLabel(e.target.value)} />}</Field>
         <Field label="Expires after">
           {(p) => (
             <Select {...p} value={days ?? usual} onChange={(e) => setDays(Number(e.target.value))}>

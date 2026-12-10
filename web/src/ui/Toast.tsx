@@ -23,7 +23,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const el = region.current
-    if (!el || toasts.length === 0) return
+    // A dialog that just closed took the region with it. This runs again for the next one.
+    if (!el?.isConnected || toasts.length === 0) return
     // Re-entering the top layer keeps messages above dialogs opened since.
     if (el.matches(':popover-open')) el.hidePopover()
     el.showPopover()

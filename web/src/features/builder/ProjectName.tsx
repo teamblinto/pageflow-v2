@@ -1,3 +1,4 @@
+import { MAX } from '@pageflow/shared'
 import { useState } from 'react'
 import { isSubmitKey } from '@/lib/keys'
 import { cx } from '@/lib/cx'
@@ -12,6 +13,7 @@ export function ProjectName({ name, onRename, className }: { name: string; onRen
       aria-label="Project name"
       autoComplete="off"
       spellCheck={false}
+      maxLength={MAX.projectName}
       title={name}
       value={typed ?? name}
       onChange={(e) => setTyped(e.target.value)}

@@ -1,9 +1,9 @@
-import type { ProjectDetail, Submission } from '@pageflow/shared'
+import type { Submission } from '@pageflow/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, Ellipsis, Trash2 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { api } from '@/api'
-import { useAction, useForm, useProjects, useSubmission, useSubmissions, useWorkspace } from '@/api/queries'
+import { useAction, useForm, useProjects, useSubmission, useSubmissions } from '@/api/queries'
 import { useUser } from '@/app/AppShell'
 import { Page } from '@/app/Page'
 import { formatDateTime, plural } from '@/lib/format'
@@ -11,6 +11,7 @@ import { Button, IconButton, LinkButton } from '@/ui/Button'
 import { useConfirm } from '@/ui/Dialog'
 import { ErrorState, Loaded, Skeleton } from '@/ui/Feedback'
 import { Menu } from '@/ui/Popover'
+import { useStartProject } from '../setup/useStartProject'
 import { AnswerView } from './AnswerView'
 import css from './response.module.css'
 
@@ -49,7 +50,7 @@ function Response({ submission }: { submission: Submission }) {
   const user = useUser()
   // The form may be in the trash while its responses are still linked from projects.
   const formExists = useForm(formId).data !== undefined
-  const create = useCreateProject(id)
+  const create = useStartProject()
   return (
     <Page
       title={label}
@@ -64,7 +65,8 @@ function Response({ submission }: { submission: Submission }) {
       }
       actions={
         <>
-          <Button variant="primary" loading={create.isPending} onClick={() => create.mutate()}>
+          {/* The response is chosen, so setup continues with the template. */}
+          <Button variant="primary" loading={create.isPending} onClick={() => create.mutate({ submissionId: id, step: 'template' })}>
             Create project
           </Button>
           {user.role === 'owner' && <OwnerMenu submission={submission} />}
@@ -114,21 +116,6 @@ function sections({ schema }: Submission) {
     else groups.at(-1)?.fields.push(field)
   }
   return groups.filter((g) => g.fields.length > 0)
-}
-
-function useCreateProject(submissionId: string) {
-  const navigate = useNavigate()
-  const workspace = useWorkspace().data
-  // Trying again after a failure continues with the same project.
-  const started = useRef<ProjectDetail | null>(null)
-  return useAction(
-    async () => {
-      started.current ??= await api.projects.create({ prompt: workspace?.defaultPrompt ?? '' })
-      // The response is chosen, so setup continues with the template.
-      return api.projects.updateDraft(started.current.id, { submissionId, step: 'template' })
-    },
-    { onSuccess: (project) => void navigate({ to: '/projects/$projectId/setup', params: { projectId: project.id } }) },
-  )
 }
 
 function UsedBy({ ids }: { ids: string[] }) {

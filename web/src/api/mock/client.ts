@@ -1,7 +1,11 @@
 import {
   adaptContent,
+  answersToBrief,
   ApiError,
+  blankTemplate,
+  checkPage,
   readTemplate,
+  renderPage,
   validateTemplate,
   type AiConnection,
   type ApiClient,
@@ -10,16 +14,14 @@ import {
   type Id,
   type InvitePreview,
   type ModelOption,
+  type PreviewSource,
   type TemplateFiles,
   type Topic,
   type User,
 } from '@pageflow/shared'
 import { DEFAULT_MODEL, addUserMessage, assertAiAvailable, decide, liveThread, queueRun, startBuild, startChat, startRefine, stopRun, sweep, watchThread } from './ai'
-import { checkPage } from './compose'
 import type { Db, InviteRow, UserRow } from './db'
 import { network, pace } from './dev'
-import { answersToBrief } from './seed'
-import { blankTemplate } from './templates/blank'
 import {
   addShareLink,
   applyLink,
@@ -35,7 +37,6 @@ import {
   listTemplates,
   moveToTrash,
   nowIso,
-  pagePath,
   projectDetail,
   publish,
   settleStatus,
@@ -120,6 +121,21 @@ function readFile(file: File): Promise<string> {
   })
 }
 
+const PREVIEW_MS = 10 * 60_000
+/** The server gives an address on the private page host. Here it is an object URL. */
+function previewUrl(html: string): string {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
+  setTimeout(() => URL.revokeObjectURL(url), PREVIEW_MS)
+  return url
+}
+function previewPage(db: Db, source: PreviewSource): string {
+  if (source.kind === 'files') return renderPage(source.files, readTemplate(source.files['index.html']).sample)
+  const revision = source.kind === 'project' ? db.revisions.find((r) => r.projectId === source.projectId && r.rev === source.rev) : null
+  const version = db.templateVersions.find((v) => v.id === (source.kind === 'version' ? source.versionId : revision?.templateVersionId))
+  if (!version) throw new ApiError('not_found', 'This page doesn’t exist.')
+  return renderPage(version.files, revision?.content ?? (source.kind === 'version' ? source.content : undefined) ?? version.sample)
+}
+
 function requireReauth(db: Db): void {
   owner(db)
   if (db.reauthUntil < Date.now()) throw new ApiError('reauth_required', 'Confirm your password to continue.')
@@ -147,6 +163,7 @@ const newSchema = (title: string): FormSchema => ({
 function pinVersion(db: Db, projectId: Id, versionId: Id | null): void {
   const row = getProject(db, projectId)
   row.templateVersionId = versionId
+  row.draftRev += 1
   const version = versionFor(db, row)
   if (!version || !row.content) return
   row.content = adaptContent(version.manifest, version.sample, row.content)
@@ -161,6 +178,36 @@ export const mockClient: ApiClient = {
         const user = db.users.find((u) => u.id === session.get() && !u.removedAt)
         return user ? toUser(user) : null
       })
+    },
+    async methods() {
+      await network('read')
+      return { google: true }
+    },
+    async checkSetupToken(token) {
+      await network('read')
+      return read((db) => {
+        if (!db.setupTokens.includes(token)) throw new ApiError('expired', 'This setup link has expired or was already used.')
+        return { workspaceName: db.workspace.name }
+      })
+    },
+    async createOwner({ token, workspaceName, name, email, password }) {
+      await network('write')
+      if (!workspaceName.trim()) throw invalid({ workspaceName: 'Enter a workspace name.' })
+      if (!name.trim()) throw invalid({ name: 'Enter your name.' })
+      if (!isEmail(email.trim())) throw invalid({ email: 'Enter a full email address.' })
+      checkPassword(password)
+      const user = await write((db) => {
+        if (!db.setupTokens.includes(token)) throw new ApiError('expired', 'This setup link has expired or was already used.')
+        db.setupTokens = []
+        db.workspace.name = workspaceName.trim()
+        // The sample workspace already has an owner, and there is only one.
+        for (const u of db.users) u.role = 'member'
+        const row: UserRow = { id: uid('u'), name: name.trim(), email: email.trim().toLowerCase(), role: 'owner', joinedAt: nowIso(), lastActiveAt: nowIso(), hasPassword: true, password, removedAt: null }
+        db.users.push(row)
+        return toUser(row)
+      }, ev('members'), ev('workspace'))
+      session.set(user.id)
+      return user
     },
     async signIn({ email, password }) {
       await network('write')
@@ -448,11 +495,13 @@ export const mockClient: ApiClient = {
       if (!/^image\/(png|jpe?g|webp|gif)$|^application\/pdf$/.test(file.type)) throw new ApiError('invalid', 'Use a PNG, JPG, WebP, GIF or PDF file.')
       return { name: file.name, size: file.size, type: file.type, url: await readFile(file) }
     },
-    async submit({ publicId, versionId, answers, trap }) {
+    async submit({ publicId, versionId, key, answers, trap }) {
       await network('write')
       // Filled only by bots. They get the same response as everyone else.
       if (trap) return
       await write((db) => {
+        // This one already arrived, but its sender didn't hear so.
+        if (db.submissions.some((s) => s.requestKey === key && db.forms.find((f) => f.id === s.formId)?.publicId === publicId)) return
         const row = db.forms.find((f) => f.publicId === publicId && !f.deletedAt)
         const version = db.formVersions.find((v) => v.id === versionId && v.formId === row?.id)
         if (!row || !version) throw new ApiError('not_found', 'This form isn’t available.')
@@ -469,7 +518,7 @@ export const mockClient: ApiClient = {
           }
         }
         if (Object.keys(fields).length) throw invalid(fields)
-        db.submissions.push({ id: uid('sub'), formId: row.id, formVersionId: version.id, answers, createdAt: nowIso() })
+        db.submissions.push({ id: uid('sub'), formId: row.id, formVersionId: version.id, answers, createdAt: nowIso(), requestKey: key })
       }, ev('submissions'), ev('forms'))
     },
   },
@@ -539,12 +588,13 @@ export const mockClient: ApiClient = {
         return templateDetail(db, getTemplate(db, copy))
       }, ev('templates')),
     remove: (id) => mutate((db, user) => moveToTrash(db, 'template', id, user.id), ev('templates', id), ev('trash')),
-    createProjectVersion: (projectId, files) =>
+    createProjectVersion: ({ projectId, baseVersionId, files }) =>
       mutate((db, user) => {
         const project = getProject(db, projectId)
         const base = versionFor(db, project)
         if (!base) throw new ApiError('invalid', 'Choose a template first.')
         if (project.status === 'building') throw new ApiError('conflict', 'Wait for the build to finish.')
+        if (base.id !== baseVersionId) throw new ApiError('conflict', 'Someone else changed this project’s template while you were editing.')
         const error = validateTemplate(files).find((i) => i.severity === 'error')
         if (error) throw new ApiError('invalid', error.message)
         const version = { id: uid('tv'), templateId: base.templateId, number: base.number, notes: `Only for ${project.name}`, files, ...readTemplate(files['index.html']), createdAt: nowIso(), createdBy: user.id, projectId }
@@ -571,6 +621,7 @@ export const mockClient: ApiClient = {
           templateVersionId: null,
           content: null,
           rev: 0,
+          draftRev: 0,
           checks: [],
           buildThreadId: null,
           createdAt: nowIso(),
@@ -581,14 +632,17 @@ export const mockClient: ApiClient = {
         })
         return projectDetail(db, getProject(db, id))
       }, ev('projects')),
-    updateDraft: (id, patch) =>
+    updateDraft: ({ projectId: id, rev, patch }) =>
       mutate((db, user) => {
         const row = getProject(db, id)
         if (row.status !== 'draft') throw new ApiError('conflict', 'This project has already been built.')
+        if (row.draftRev !== rev) throw new ApiError('conflict', 'Someone else changed this project while you were editing.')
+        row.draftRev += 1
         if (patch.name !== undefined) row.name = patch.name.trim() || 'Untitled project'
         if (patch.step) row.step = patch.step
         if (patch.prompt !== undefined) row.brief.prompt = patch.prompt
-        if (patch.formId !== undefined) row.brief.formId = patch.formId
+        // A response belongs to its form.
+        if (patch.formId !== undefined && patch.formId !== row.brief.formId) Object.assign(row.brief, { formId: patch.formId, ...(row.brief.submissionId && { submissionId: null, answers: [] }) })
         if (patch.submissionId !== undefined && patch.submissionId !== row.brief.submissionId) {
           const submission = db.submissions.find((s) => s.id === patch.submissionId)
           const previous = db.submissions.find((s) => s.id === row.brief.submissionId)
@@ -709,23 +763,8 @@ export const mockClient: ApiClient = {
       }, ev('publishing', id)),
   },
 
-  publicPages: {
-    async get({ slug, host, share }) {
-      await network('read')
-      return read((db) => {
-        const link = db.pageLinks.find((l) => l.slug === slug || l.oldSlugs.includes(slug))
-        const page = db.publications.find((p) => p.projectId === link?.projectId && p.live)
-        // A missing page and a private page look the same from outside.
-        if (!link || !page || db.projects.find((p) => p.id === link.projectId)?.deletedAt) return { status: 'unavailable' }
-        const member = db.users.some((u) => u.id === session.get() && !u.removedAt)
-        const shared = link.shareLinks.some((s) => s.token === share && !s.revokedAt && Date.parse(s.expiresAt) > Date.now())
-        if (host === 'public' && link.visibility === 'private') return { status: 'unavailable' }
-        if (host === 'private' && link.visibility === 'public') return { status: 'redirect', to: pagePath('public', link.slug) }
-        if (link.visibility === 'private' && !member && !shared) return { status: 'unavailable' }
-        if (link.slug !== slug) return { status: 'redirect', to: `${pagePath(link.visibility, link.slug)}${share ? `?share=${encodeURIComponent(share)}` : ''}` }
-        return { status: 'ok', title: page.title, html: page.html }
-      })
-    },
+  previews: {
+    create: (source) => query((db) => ({ url: previewUrl(previewPage(db, source)), expiresAt: new Date(Date.now() + PREVIEW_MS).toISOString() })),
   },
 
   threads: {

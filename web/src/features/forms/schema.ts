@@ -1,4 +1,5 @@
-import type { FieldType, FormField, FormSchema } from '@pageflow/shared'
+import { MAX, type FieldType, type FormField, type FormSchema } from '@pageflow/shared'
+import { tooLong } from '../auth/validate'
 
 /** Editing rules for a form. Every function returns a new value. */
 
@@ -75,6 +76,33 @@ export function findProblems(schema: FormSchema): Problem[] {
     else if (new Set(options.map((o) => o.toLowerCase())).size < options.length) add('Two options are the same.')
   }
   return problems
+}
+
+export function optionsProblem(options: string[]): string | null {
+  if (options.length > MAX.options) return `Use at most ${MAX.options} options. There are ${options.length.toLocaleString('en')}.`
+  const problem = options.map((o) => tooLong(o, MAX.option))
+  const at = problem.findIndex(Boolean)
+  return at < 0 ? null : `Option ${at + 1} is too long. ${problem[at]}`
+}
+/** The first text the server can't store, by name. One of them keeps the whole form from being saved. */
+export function limitProblem(schema: FormSchema): string | null {
+  if (schema.fields.length > MAX.questions) return `A form can have up to ${MAX.questions} questions and headings. Delete some to save it.`
+  const texts = [
+    ['The title', schema.title, MAX.formTitle],
+    ['The introduction', schema.description, MAX.formDescription],
+    ['The button text', schema.submitLabel, MAX.submitLabel],
+    ['The thank-you message', schema.thanksMessage, MAX.thanksMessage],
+    ...schema.fields.flatMap((f, i) => {
+      const of = f.label.trim() ? `of “${f.label.trim().slice(0, 60)}”` : `of item ${i + 1}`
+      return [[`The text ${of}`, f.label, MAX.questionLabel] as const, [`The help text ${of}`, f.help, MAX.questionHelp] as const, [`The example answer ${of}`, f.placeholder ?? '', MAX.placeholder] as const]
+    }),
+  ] as const
+  for (const [name, text, max] of texts) if (tooLong(text, max)) return `${name} is too long. ${tooLong(text, max)}`
+  for (const f of schema.fields) {
+    const problem = f.options && optionsProblem(f.options)
+    if (problem) return `“${f.label.trim().slice(0, 60) || 'Untitled question'}”: ${problem}`
+  }
+  return null
 }
 
 export const filledOptions = (field: FormField) => (field.options ?? []).map((o) => o.trim()).filter(Boolean)

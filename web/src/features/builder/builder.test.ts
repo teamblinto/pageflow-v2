@@ -1,6 +1,7 @@
-import { readTemplate, type PageContent, type ProjectRevision } from '@pageflow/shared'
+import { MAX, readTemplate, type PageContent, type ProjectRevision } from '@pageflow/shared'
 import { describe, expect, it } from 'vitest'
 import { applyEdits, checkEdits, collisions, describeEdits, hasEdits, mergeEdits, noEdits, withoutSaved } from './edits'
+import { imageProblem } from '@/lib/images'
 import { toHref } from './fields'
 import { beforeRequest, groupRevisions } from './history'
 import { colourName, colourNames, optionNames } from './styleNames'
@@ -39,6 +40,18 @@ describe('edits', () => {
     expect(describeEdits(manifest, edit({ slots: { 'hero.title': 'x', 'meta.title': 'y' } }))).toBe('Edited Hero, page details')
     expect(describeEdits(manifest, edit({ hidden: { faq: true } }))).toBe('Hid Questions')
   })
+  it('keeps the description within what the server takes', () => {
+    const sections = (count: number, label: (i: number) => string) => {
+      const { manifest: many } = readTemplate(`<html><body>${Array.from({ length: count }, (_, i) => `<section data-pf-section="s${i}" data-pf-optional data-pf-label="${label(i)}"><p data-pf-text="s${i}.t">x</p></section>`).join('')}</body></html>`)
+      return describeEdits(many, edit({ slots: Object.fromEntries(many.slots.map((s) => [s.key, 'new'])) }))
+    }
+    const text = sections(60, (i) => `Section number ${i}`)
+    expect(text.length).toBeLessThanOrEqual(MAX.revisionSummary)
+    expect(text.length).toBeGreaterThan(MAX.revisionSummary - 30)
+    const [, names = '', more] = /^Edited (.*) and (\d+) more$/.exec(text) ?? []
+    expect(names.split(', ').length + Number(more)).toBe(60)
+    expect(sections(2, (i) => `${i}`.repeat(600))).toHaveLength(MAX.revisionSummary)
+  })
 })
 
 describe('history', () => {
@@ -61,6 +74,15 @@ describe('history', () => {
   it('undoes a whole request', () => {
     expect(beforeRequest(all, 4)).toBe(3)
     expect(beforeRequest(all, 3)).toBeNull()
+  })
+})
+
+describe('images', () => {
+  it('refuses what the server would refuse, before sending it', () => {
+    expect(imageProblem({ size: 5 * 1024 * 1024, type: 'image/png' })).toBeNull()
+    expect(imageProblem({ size: 5 * 1024 * 1024 + 1, type: 'image/png' })).toBe('Images can be up to 5 MB.')
+    expect(imageProblem({ size: 10, type: 'image/svg+xml' })).toBe('Use a PNG, JPG, WebP, GIF or AVIF image.')
+    expect(imageProblem({ size: 10, type: '' })).toBeNull()
   })
 })
 

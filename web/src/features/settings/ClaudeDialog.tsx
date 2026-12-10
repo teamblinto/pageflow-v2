@@ -75,7 +75,6 @@ export function ClaudeDialog({ url, guard, onClose }: ClaudeDialogProps) {
             </Field>
           </li>
         </ol>
-        {import.meta.env.DEV && <p className={css.devHint}>For review, this works: {way === 'code' ? 'review-code' : 'sk-ant-oat-review'}</p>}
         <div className={css.dialogActions}>
           <Button variant="ghost" className={css.otherWay} onClick={switchWay}>
             {way === 'code' ? 'Use a setup token instead' : 'Use a sign-in code instead'}

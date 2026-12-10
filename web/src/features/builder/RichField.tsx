@@ -4,7 +4,7 @@ import { isSubmitKey } from '@/lib/keys'
 import { Button, IconButton } from '@/ui/Button'
 import { Field, Input } from '@/ui/Field'
 import css from './content.module.css'
-import { BAD_LINK, Counter, EditingPaused, toHref, type FieldProps } from './fields'
+import { BAD_LINK, Counter, EditingPaused, MAX_LINK, toHref, type FieldProps } from './fields'
 import { cleanInline, inlineHtml } from './inlineHtml'
 
 const textLength = (html: string) => (cleanInline(html).textContent ?? '').trim().length
@@ -99,7 +99,7 @@ export function RichField({ def, value, onChange, error }: FieldProps<string>) {
             {(p) => (
               // Opened by the person, right where they are working.
               // eslint-disable-next-line jsx-a11y/no-autofocus
-              <Input {...p} autoFocus placeholder="https://, or empty to remove" value={linking} onChange={(e) => { setLinking(e.target.value); setBadLink(false) }} onKeyDown={(e) => {
+              <Input {...p} autoFocus maxLength={MAX_LINK} placeholder="https://, or empty to remove" value={linking} onChange={(e) => { setLinking(e.target.value); setBadLink(false) }} onKeyDown={(e) => {
                 if (!isSubmitKey(e) && e.key !== 'Escape') return
                 // Focus moves to the text, where the same Enter would replace the selected words.
                 e.preventDefault()

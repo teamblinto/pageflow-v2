@@ -1,4 +1,4 @@
-import type { ModelOption } from '@pageflow/shared'
+import { MAX, type ModelOption } from '@pageflow/shared'
 import { ArrowUp, ChevronDown, Square } from 'lucide-react'
 import { useId, type ChangeEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useModels } from '@/api/queries'
@@ -37,7 +37,9 @@ interface ComposerProps {
 /** Enter sends, Shift+Enter adds a line. */
 export function Composer({ value, onChange, onSubmit, label, placeholder, sendLabel = 'Send', sending, onStop, disabled, large, autoFocus, rows = 1, inputRef, onKeyDown, inputProps, children, hint, className }: ComposerProps) {
   const id = useId()
-  const canSend = value.trim() !== '' && !disabled && !sending && !onStop
+  // No `maxLength`: it would cut off the end of a pasted text without a word.
+  const over = value.length - MAX.message
+  const canSend = value.trim() !== '' && over <= 0 && !disabled && !sending && !onStop
   const submit = () => {
     if (canSend) onSubmit()
   }
@@ -52,6 +54,8 @@ export function Composer({ value, onChange, onSubmit, label, placeholder, sendLa
         value={value}
         disabled={disabled}
         placeholder={placeholder}
+        aria-invalid={over > 0 || undefined}
+        aria-describedby={over > 0 ? `${id}-over` : undefined}
         // The composer is the point of the screens that ask for this.
         // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus={autoFocus}
@@ -64,6 +68,11 @@ export function Composer({ value, onChange, onSubmit, label, placeholder, sendLa
           }
         }}
       />
+      {over > 0 && (
+        <p id={`${id}-over`} className={css.tooLong}>
+          <span role="alert">This is too long to send. The limit is {MAX.message.toLocaleString('en')} characters.</span> {over.toLocaleString('en')} over.
+        </p>
+      )}
       <div className={css.composerRow}>
         <div className={css.composerTools}>{children}</div>
         {hint && <span className={css.composerHint}>{hint}</span>}

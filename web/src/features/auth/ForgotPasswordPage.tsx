@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { MAX } from '@pageflow/shared'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
 import { useAction } from '@/api/queries'
@@ -24,16 +24,6 @@ export default function ForgotPasswordPage() {
       <AuthLayout
         title="Check your email"
         text={<>If {request.variables} belongs to a member, a link to choose a new password is on its way. It works for one hour.</>}
-        foot={
-          import.meta.env.DEV && (
-            <p>
-              For review, no email is sent:{' '}
-              <Link to="/reset-password/$token" params={{ token: 'reset-maya' }} className="text-link">
-                open a reset link
-              </Link>
-            </p>
-          )
-        }
       >
         <div className={css.actions}>
           <LinkButton to="/sign-in">Back to sign in</LinkButton>
@@ -52,6 +42,7 @@ export default function ForgotPasswordPage() {
               {...control}
               name="email"
               type="email"
+              maxLength={MAX.email}
               autoComplete="username"
               value={email}
               onChange={(e) => {

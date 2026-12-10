@@ -2,7 +2,7 @@ import type { FormDetail } from '@pageflow/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { api } from '@/api'
-import { keys, useAction } from '@/api/queries'
+import { keys, storeSaved, useAction } from '@/api/queries'
 import { AnchorButton } from '@/ui/Button'
 import { Dialog } from '@/ui/Dialog'
 import { CopyButton } from '@/ui/Feedback'
@@ -21,7 +21,7 @@ export function ShareBar({ form }: { form: FormDetail }) {
   const client = useQueryClient()
   const setOpen = useAction((open: boolean) => api.forms.setOpen(form.id, open), {
     success: (_, open) => (open ? 'The form is open again' : 'The form is closed'),
-    onSuccess: (saved) => client.setQueryData(keys.form(form.id), saved),
+    onSuccess: (saved) => storeSaved(client, keys.form(form.id), saved),
   })
   const open = setOpen.isPending ? setOpen.variables : form.status === 'open'
   return (

@@ -1,0 +1,24 @@
+# Only what the images are built from.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!shared
+!server
+!web
+!deploy/Caddyfile
+
+# Local state and whatever was built or installed on this machine.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.local
+**/*.log
+**/*.tsbuildinfo
+**/.DS_Store
+**/.pageflow
+**/test-results
+**/playwright-report
+web/e2e

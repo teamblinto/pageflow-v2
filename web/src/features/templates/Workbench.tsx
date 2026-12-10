@@ -1,18 +1,19 @@
-import type { TemplateFileName, TemplateFiles, TemplateIssue } from '@pageflow/shared'
+import type { PreviewSource, TemplateFileName, TemplateFiles, TemplateIssue } from '@pageflow/shared'
 import type { LinkProps } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { plural } from '@/lib/format'
 import { useIsMobile } from '@/lib/useMedia'
+import { useSettled } from '@/lib/useSettled'
 import { useTitle } from '@/lib/useTitle'
 import { Button, LinkButton } from '@/ui/Button'
 import { Segmented } from '@/ui/Field'
 import { CodeEditor } from './CodeEditor'
 import css from './editor.module.css'
-import { FILE_LABELS, FILE_NAMES, renderSample } from './files'
+import { FILE_LABELS, FILE_NAMES } from './files'
 import { IssueList } from './IssueList'
 import { SizedPreview, SizeSwitch, type PreviewSize } from './SizedPreview'
-import { useDebounced, type TemplateCheck } from './useTemplateCheck'
+import type { TemplateCheck } from './useTemplateCheck'
 
 type Pane = 'code' | 'page' | 'problems'
 
@@ -38,8 +39,8 @@ export function Workbench({ title, subtitle, back, actions, notice, initial, fil
   const [size, setSize] = useState<PreviewSize>(useIsMobile() ? 'mobile' : 'desktop')
   const [jump, setJump] = useState<{ file: TemplateFileName; line: number } | null>(null)
   const [handled, setHandled] = useState(opened)
-  const settled = useDebounced(files, 350)
-  const html = useMemo(() => renderSample(settled), [settled])
+  const settled = useSettled(files, 500)
+  const source = useMemo((): PreviewSource => ({ kind: 'files', files: settled }), [settled])
 
   const open = (issue: TemplateIssue) => {
     setPane('code')
@@ -120,7 +121,7 @@ export function Workbench({ title, subtitle, back, actions, notice, initial, fil
             <p>Preview with sample content</p>
             <SizeSwitch value={size} onChange={setSize} />
           </div>
-          <SizedPreview html={html} title={`${title} preview`} size={size} className={css.stage} />
+          <SizedPreview source={source} title={`${title} preview`} size={size} className={css.stage} />
         </section>
       </div>
     </main>

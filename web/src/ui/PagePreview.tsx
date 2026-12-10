@@ -1,16 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { PreviewSource } from '@pageflow/shared'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cx } from '@/lib/cx'
+import { Button } from './Button'
+import { Spinner } from './Feedback'
 import css from './preview.module.css'
-
-interface FrameMessage {
-  source?: string
-  type?: 'ready' | 'scroll' | 'link'
-  y?: number
-  href?: string
-}
+import { FRAME_PROPS, usePreviewFrames } from './usePreviewFrames'
 
 interface PagePreviewProps {
-  html: string
+  /** Memoize it when it contains files or content. */
+  source: PreviewSource
   /** Names the page for assistive technology. */
   title: string
   /** Section to bring into view, for example the one being written. */
@@ -25,37 +23,18 @@ interface PagePreviewProps {
  * The page in a locked-down frame. A new version loads behind the current one and
  * replaces it when ready, at the same scroll position, so updates never flash.
  */
-export function PagePreview({ html, title, reveal = null, toTop = 0, onLink, className }: PagePreviewProps) {
-  const [frames, setFrames] = useState([{ id: 0, html }])
-  const [shown, setShown] = useState(0)
+export function PagePreview({ source, title, reveal = null, toTop = 0, onLink, className }: PagePreviewProps) {
   const root = useRef<HTMLDivElement>(null)
   const scroll = useRef(0)
-  const latest = frames.at(-1)
-  if (latest && latest.html !== html) setFrames([...frames.filter((f) => f.id === shown), { id: latest.id + 1, html }])
-
-  const link = useRef(onLink)
-  useEffect(() => {
-    link.current = onLink
-  })
-  const frameFor = useCallback((source: MessageEventSource | null) => [...(root.current?.querySelectorAll('iframe') ?? [])].find((f) => f.contentWindow === source), [])
-
-  useEffect(() => {
-    const onMessage = (e: MessageEvent<FrameMessage>) => {
-      if (e.data?.source !== 'pageflow-preview') return
-      const frame = frameFor(e.source)
-      if (!frame) return
-      const id = Number(frame.dataset.frame)
-      if (e.data.type === 'ready') {
-        frame.contentWindow?.postMessage({ type: 'pf:scroll', y: scroll.current }, '*')
-        setShown(id)
-        setFrames((all) => all.filter((f) => f.id >= id))
-      } else if (e.data.type === 'scroll' && typeof e.data.y === 'number' && frame.dataset.shown === 'true') scroll.current = e.data.y
+  const { frames, shown, problem, loaded, retry } = usePreviewFrames(source, {
+    root,
+    onMessage({ type, y, href }, frame) {
+      if (type === 'ready') frame.contentWindow?.postMessage({ type: 'pf:scroll', y: scroll.current }, '*')
+      else if (type === 'scroll' && typeof y === 'number' && frame.dataset.shown === 'true') scroll.current = y
       // Code in a template can send this too, so it only counts right after a click inside the frame.
-      else if (e.data.type === 'link' && e.data.href && /^(https?:|mailto:|tel:)/i.test(e.data.href) && navigator.userActivation.isActive && document.activeElement === frame) link.current?.(e.data.href)
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [frameFor])
+      else if (type === 'link' && typeof href === 'string' && /^(https?:|mailto:|tel:)/i.test(href) && navigator.userActivation.isActive && document.activeElement === frame) onLink?.(href)
+    },
+  })
 
   useEffect(() => {
     if (!reveal) return
@@ -72,23 +51,34 @@ export function PagePreview({ html, title, reveal = null, toTop = 0, onLink, cla
 
   return (
     <div ref={root} className={cx(css.preview, className)}>
-      {frames.map((f) => (
-        <iframe key={f.id} data-frame={f.id} data-shown={f.id === shown} title={title} sandbox="allow-scripts" srcDoc={f.html} aria-hidden={f.id !== shown || undefined} tabIndex={f.id === shown ? undefined : -1} />
+      {frames.map(({ id, url }) => (
+        <iframe key={id} {...FRAME_PROPS} data-frame={id} data-shown={id === shown} title={title} src={url} onLoad={() => loaded(id)} aria-hidden={id !== shown || undefined} tabIndex={id === shown ? undefined : -1} />
       ))}
+      {problem ? (
+        <div className={css.problem} data-over={shown !== null} role="alert">
+          <p>
+            <strong>{shown === null ? 'The preview didn’t load' : 'The preview isn’t up to date'}</strong> {problem}
+          </p>
+          <Button size="sm" onClick={retry}>Try again</Button>
+        </div>
+      ) : (
+        shown === null && <div className={css.loading}><Spinner label="Loading the page" /></div>
+      )}
     </div>
   )
 }
 
 /** A still, scaled-down desktop view of the page. Decorative: pair it with a name. */
-export function PageThumbnail({ html, className }: { html: string; className?: string }) {
+export function PageThumbnail({ source, className }: { source: PreviewSource; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [visible, setVisible] = useState(false)
+  const [near, setNear] = useState(false)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const size = new ResizeObserver(() => el.style.setProperty('--scale', String(el.clientWidth / 1280)))
     size.observe(el)
-    const seen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setVisible(true), { rootMargin: '200px' })
+    // Every frame is a whole page, so those far away are dropped again.
+    const seen = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting ?? false), { rootMargin: '600px' })
     seen.observe(el)
     return () => {
       size.disconnect()
@@ -97,7 +87,32 @@ export function PageThumbnail({ html, className }: { html: string; className?: s
   }, [])
   return (
     <div ref={ref} className={cx(css.thumbnail, className)} aria-hidden inert>
-      {visible && <iframe title="Page thumbnail" tabIndex={-1} sandbox="allow-scripts" srcDoc={html} />}
+      {near && <Still source={source} />}
+    </div>
+  )
+}
+
+const RETRY_MS = [5_000, 20_000, 60_000]
+function Still({ source }: { source: PreviewSource }) {
+  const root = useRef<HTMLDivElement>(null)
+  const { frames, shown, problem, loaded, retry } = usePreviewFrames(source, { root, queued: true, onMessage: () => undefined })
+  // It can't hold a button, so it tries again by itself.
+  const tries = useRef(0)
+  useEffect(() => {
+    const pause = problem ? RETRY_MS[tries.current] : undefined
+    if (pause === undefined) return
+    const timer = setTimeout(() => {
+      tries.current += 1
+      retry()
+    }, pause)
+    return () => clearTimeout(timer)
+  }, [problem, retry])
+  return (
+    <div ref={root}>
+      {frames.map(({ id, url }) => (
+        <iframe key={id} {...FRAME_PROPS} data-frame={id} data-shown={id === shown} title="Page thumbnail" tabIndex={-1} src={url} onLoad={() => loaded(id)} />
+      ))}
+      {problem && shown === null && <p className={css.missing}>The preview didn’t load</p>}
     </div>
   )
 }

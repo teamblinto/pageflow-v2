@@ -1,7 +1,8 @@
 import { X } from 'lucide-react'
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cx } from '@/lib/cx'
 import { Button, IconButton } from './Button'
+import { InHidden } from './deleted'
 import { pushDialog } from './dialogStack'
 import css from './overlays.module.css'
 
@@ -23,7 +24,7 @@ interface DialogProps {
 }
 export function Dialog(props: DialogProps) {
   // Unmounting on close resets any form inside.
-  return props.open ? <OpenDialog {...props} /> : null
+  return props.open && !use(InHidden) ? <OpenDialog {...props} /> : null
 }
 
 function OpenDialog({ onClose, title, description, footer, size = 'md', placement = 'center', hideTitle, lightDismiss = true, className, children }: DialogProps) {

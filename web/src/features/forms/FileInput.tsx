@@ -1,6 +1,6 @@
 import { ApiError, type AnswerValue, type FileAnswer } from '@pageflow/shared'
 import { X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cx } from '@/lib/cx'
 import { formatBytes } from '@/lib/format'
 import { Button, IconButton } from '@/ui/Button'
@@ -9,33 +9,43 @@ import { FILE_HINT, FILE_TYPES, fileProblem, MAX_FILES } from './answers'
 import type { AnswerChange, Upload } from './QuestionInput'
 import css from './respondent.module.css'
 
-interface Waiting {
+interface Pending {
   id: number
   file: File
   error: string | null
   canRetry: boolean
 }
+/** Chosen files that aren't part of the answer. */
+export interface Waiting {
+  uploading: boolean
+  /** A file that was refused, and what to do about it. */
+  problem: string | null
+}
 interface FileInputProps {
+  fieldId: string
   control: ControlProps
   value: AnswerValue
   onChange: (next: AnswerChange) => void
   upload: Upload
-  onUploading?: ((delta: number) => void) | undefined
+  onWaiting?: ((fieldId: string, waiting: Waiting) => void) | undefined
 }
 const asFiles = (value: AnswerValue) => (Array.isArray(value) ? value.filter((v): v is FileAnswer => typeof v !== 'string') : [])
 
 let nextId = 0
-export function FileInput({ control, value, onChange, upload, onUploading }: FileInputProps) {
+export function FileInput({ fieldId, control, value, onChange, upload, onWaiting }: FileInputProps) {
   const files = asFiles(value)
   const input = useRef<HTMLInputElement>(null)
   const removed = useRef(new Set<number>())
-  const [waiting, setWaiting] = useState<Waiting[]>([])
+  const [waiting, setWaiting] = useState<Pending[]>([])
   const [message, setMessage] = useState('')
   const [over, setOver] = useState(false)
+  const uploading = waiting.some((w) => !w.error)
+  const refused = waiting.find((w) => w.error)
+  const problem = refused ? `${refused.file.name} wasn’t added. ${refused.canRetry ? 'Try again or remove it.' : 'Remove it or choose another file.'}` : null
+  useEffect(() => onWaiting?.(fieldId, { uploading, problem }), [fieldId, onWaiting, uploading, problem])
 
-  const send = async (item: Waiting) => {
+  const send = async (item: Pending) => {
     setWaiting((all) => all.map((w) => (w.id === item.id ? { ...w, error: null } : w)))
-    onUploading?.(1)
     try {
       const uploaded = await upload(item.file)
       if (removed.current.has(item.id)) return
@@ -45,13 +55,11 @@ export function FileInput({ control, value, onChange, upload, onUploading }: Fil
     } catch (error) {
       const known = error instanceof ApiError ? error : null
       setWaiting((all) => all.map((w) => (w.id === item.id ? { ...w, error: known?.message ?? 'This file didn’t upload.', canRetry: known?.code !== 'invalid' } : w)))
-    } finally {
-      onUploading?.(-1)
     }
   }
   const add = (list: FileList) => {
     const room = MAX_FILES - files.length - waiting.filter((w) => !w.error).length
-    const picked = [...list].map((file, i): Waiting => ({ id: ++nextId, file, error: i < room ? fileProblem(file) : `You can add up to ${MAX_FILES} files.`, canRetry: false }))
+    const picked = [...list].map((file, i): Pending => ({ id: ++nextId, file, error: i < room ? fileProblem(file) : `You can add up to ${MAX_FILES} files.`, canRetry: false }))
     // Earlier refusals have been read by now.
     setWaiting((all) => [...all.filter((w) => !w.error || w.canRetry), ...picked])
     for (const item of picked) if (!item.error) void send(item)

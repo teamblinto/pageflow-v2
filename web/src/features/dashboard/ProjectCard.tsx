@@ -1,4 +1,4 @@
-import type { ProjectSummary, SetupStep } from '@pageflow/shared'
+import { MAX, type ProjectSummary, type SetupStep } from '@pageflow/shared'
 import { Link } from '@tanstack/react-router'
 import { Copy, Ellipsis, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
@@ -33,7 +33,7 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
   return (
     <li className={css.card} aria-busy={remove.isPending || undefined}>
       <div className={css.picture}>
-        {thumbnail ? <PageThumbnail html={thumbnail.html} /> : <p className={css.placeholder}>{status === 'draft' ? NEXT[project.step] : status === 'building' ? 'Writing the first version' : 'The first version isn’t finished'}</p>}
+        {thumbnail ? <PageThumbnail source={{ kind: 'project', projectId: id, rev: thumbnail.rev }} /> : <p className={css.placeholder}>{status === 'draft' ? NEXT[project.step] : status === 'building' ? 'Writing the first version' : 'The first version isn’t finished'}</p>}
       </div>
       <div className={css.cardHead}>
         <h3>
@@ -77,7 +77,7 @@ function RenameForm({ id, name, onDone }: { id: string; name: string; onDone: ()
       <Field label="Name" error={rename.error?.fields['name']}>
         {/* The dialog exists to edit this field. */}
         {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-        {(p) => <Input {...p} autoFocus maxLength={120} value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.currentTarget.select()} />}
+        {(p) => <Input {...p} autoFocus maxLength={MAX.projectName} value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.currentTarget.select()} />}
       </Field>
       <div className={css.renameActions}>
         <Button onClick={onDone}>Cancel</Button>

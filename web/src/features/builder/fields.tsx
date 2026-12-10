@@ -1,6 +1,7 @@
-import { ApiError, isImage, isLink, isSafeLink, type ImageValue, type ScalarSlotValue, type SlotDef } from '@pageflow/shared'
-import { createContext, useEffect, useId, useRef, useState } from 'react'
+import { ApiError, isImage, isLink, isSafeLink, MAX, type ImageValue, type ScalarSlotValue, type SlotDef } from '@pageflow/shared'
+import { createContext, use, useEffect, useId, useRef, useState } from 'react'
 import { api } from '@/api'
+import { IMAGE_TYPES, imageProblem, MAX_IMAGE_LABEL } from '@/lib/images'
 import { isSubmitKey } from '@/lib/keys'
 import { Button } from '@/ui/Button'
 import { Field, Input, Textarea } from '@/ui/Field'
@@ -9,6 +10,8 @@ import { RichField } from './RichField'
 
 /** A disabled fieldset covers form controls but not rich text. */
 export const EditingPaused = createContext(false)
+/** Tells the draft about text that only its field knows. */
+export const HoldText = createContext<(field: string, wrong: boolean | null) => void>(() => undefined)
 
 export interface FieldProps<T> {
   def: SlotDef
@@ -47,6 +50,8 @@ function TextField({ def, value, onChange, error }: FieldProps<string>) {
   )
 }
 
+/** Leaves room for the `https://` that `toHref` adds. */
+export const MAX_LINK = MAX.linkAddress - 'https://'.length
 export const BAD_LINK = 'Enter a web address, an email or a phone number.'
 /** People type addresses the way they say them. Null when it can't be a link; an empty field links nowhere. */
 export function toHref(text: string): string | null {
@@ -62,6 +67,11 @@ function LinkField({ def, value, onChange, error }: FieldProps<{ href: string }>
   // Half an address is never valid, so it is only kept once the field is left.
   const [typed, setTyped] = useState<string | null>(null)
   const [bad, setBad] = useState(false)
+  const id = useId()
+  const hold = use(HoldText)
+  const wrong = typed === null ? null : bad
+  useEffect(() => hold(id, wrong), [hold, id, wrong])
+  useEffect(() => () => hold(id, null), [hold, id])
   const commit = () => {
     if (typed === null) return
     const href = toHref(typed)
@@ -73,7 +83,7 @@ function LinkField({ def, value, onChange, error }: FieldProps<{ href: string }>
   const saved = value.href === '#' ? '' : value.href
   return (
     <Field label={def.label} error={bad ? BAD_LINK : error}>
-      {(p) => <Input {...p} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://, email or phone" value={typed ?? saved} onChange={(e) => { setTyped(e.target.value); setBad(false) }} onBlur={commit} onKeyDown={(e) => isSubmitKey(e) && commit()} />}
+      {(p) => <Input {...p} inputMode="url" autoComplete="off" spellCheck={false} maxLength={MAX_LINK} placeholder="https://, email or phone" value={typed ?? saved} onChange={(e) => { setTyped(e.target.value); setBad(false) }} onBlur={commit} onKeyDown={(e) => isSubmitKey(e) && commit()} />}
     </Field>
   )
 }
@@ -91,7 +101,9 @@ function ImageField({ def, value, onChange, error }: FieldProps<ImageValue>) {
     latest.current = null
   }, [])
   const upload = async (file: File) => {
-    setState({ busy: true, error: null })
+    const refused = imageProblem(file)
+    setState({ busy: !refused, error: refused })
+    if (refused) return
     try {
       const { url } = await api.media.upload(file)
       latest.current?.onChange({ ...latest.current.value, src: url })
@@ -108,11 +120,12 @@ function ImageField({ def, value, onChange, error }: FieldProps<ImageValue>) {
         <Button size="sm" loading={state.busy} onClick={() => input.current?.click()}>
           {state.busy ? 'Uploading' : 'Replace'}<span className="sr-only"> {def.label}</span>
         </Button>
+        <span className={css.limit}>Up to {MAX_IMAGE_LABEL}</span>
         <input
           ref={input}
           type="file"
           hidden
-          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+          accept={IMAGE_TYPES.join(',')}
           onChange={(e) => {
             const file = e.target.files?.[0]
             e.target.value = ''
@@ -122,7 +135,7 @@ function ImageField({ def, value, onChange, error }: FieldProps<ImageValue>) {
       </div>
       {problem && <p role="alert" className={css.problem}>{problem}</p>}
       <Field label="Alt text" hint="What the image shows, for people who can’t see it.">
-        {(p) => <Input {...p} value={value.alt} onChange={(e) => onChange({ ...value, alt: e.target.value })} />}
+        {(p) => <Input {...p} maxLength={MAX.altText} value={value.alt} onChange={(e) => onChange({ ...value, alt: e.target.value })} />}
       </Field>
     </fieldset>
   )

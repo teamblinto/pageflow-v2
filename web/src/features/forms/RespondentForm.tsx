@@ -1,10 +1,11 @@
 import type { Answers, FormSchema } from '@pageflow/shared'
-import { useRef, useState, type SubmitEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type SubmitEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { plural } from '@/lib/format'
 import { Button } from '@/ui/Button'
 import { Notice } from '@/ui/Feedback'
 import { answerProblems, cleanAnswers } from './answers'
+import type { Waiting } from './FileInput'
 import { QuestionInput, type AnswerChange, type Upload } from './QuestionInput'
 import css from './respondent.module.css'
 
@@ -37,17 +38,25 @@ export function RespondentForm({ schema, answers, onAnswers, upload, onSubmit, f
   /** Problems only the server or the browser can see. Cleared when the answer changes. */
   const [reported, setReported] = useState<Record<string, string>>({})
   const [sending, setSending] = useState(false)
-  const [blocked, setBlocked] = useState<string | null>(null)
+  const [files, setFiles] = useState<Record<string, Waiting>>({})
+  /** Send was pressed during an upload. */
+  const [early, setEarly] = useState(false)
   const busy = useRef(false)
-  const uploads = useRef(0)
   const summary = useRef<HTMLDivElement>(null)
 
-  const problems = attempted ? { ...answerProblems(schema, answers), ...reported } : reported
+  // Questions can change while someone answers them, so only those that are there count.
+  const waiting = schema.fields.flatMap((f) => (f.type === 'file' && files[f.id] ? [[f.id, files[f.id] as Waiting] as const] : []))
+  const uploading = waiting.some(([, w]) => w.uploading)
+  const refused = Object.fromEntries(waiting.flatMap(([id, w]) => (w.problem ? [[id, w.problem]] : [])))
+  const problems: Record<string, string> = attempted ? { ...answerProblems(schema, answers), ...reported, ...refused } : reported
   const wrong = schema.fields.filter((f) => problems[f.id])
   const sectionAs = Title === 'h1' ? 'h2' : 'h3'
 
+  const onWaiting = useCallback((id: string, now: Waiting) => {
+    setEarly(false)
+    setFiles((all) => ({ ...all, [id]: now }))
+  }, [])
   const change = (id: string, next: AnswerChange) => {
-    setBlocked(null)
     setReported(({ [id]: _, ...rest }) => rest)
     onAnswers((all) => ({ ...all, [id]: typeof next === 'function' ? next(all[id] ?? null) : next }))
   }
@@ -61,7 +70,7 @@ export function RespondentForm({ schema, answers, onAnswers, upload, onSubmit, f
   }
   const submit = async (form: HTMLFormElement) => {
     if (busy.current) return
-    if (uploads.current > 0) return setBlocked('A file is still uploading. Send your answers when it’s done.')
+    if (uploading) return setEarly(true)
     const clean = cleanAnswers(schema, answers)
     // A half-typed date reads as empty, so only the browser knows about it.
     const halfDates = Object.fromEntries(
@@ -69,7 +78,7 @@ export function RespondentForm({ schema, answers, onAnswers, upload, onSubmit, f
         .filter((f) => f.type === 'date' && document.getElementById(anchor(f.id))?.querySelector('input')?.validity.badInput)
         .map((f) => [f.id, 'Enter a full date.']),
     )
-    if (Object.keys({ ...answerProblems(schema, clean), ...halfDates }).length > 0) return showProblems(halfDates)
+    if (Object.keys({ ...answerProblems(schema, clean), ...halfDates, ...refused }).length > 0) return showProblems(halfDates)
     busy.current = true
     setSending(true)
     const trap = new FormData(form).get(TRAP)
@@ -87,6 +96,7 @@ export function RespondentForm({ schema, answers, onAnswers, upload, onSubmit, f
     if (e.key === 'Enter' && e.target instanceof HTMLInputElement && schema.fields.length > 1) e.preventDefault()
   }
 
+  const notSent = early && uploading ? 'A file is still uploading. Send your answers when it’s done.' : failure
   return (
     // The listener only stops Enter from submitting; the fields stay native.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -124,10 +134,7 @@ export function RespondentForm({ schema, answers, onAnswers, upload, onSubmit, f
             onChange={(next) => change(field.id, next)}
             error={problems[field.id]}
             upload={upload}
-            onUploading={(delta) => {
-              uploads.current += delta
-              if (uploads.current === 0) setBlocked(null)
-            }}
+            onWaiting={onWaiting}
             sectionAs={sectionAs}
           />
         </div>
@@ -139,7 +146,7 @@ export function RespondentForm({ schema, answers, onAnswers, upload, onSubmit, f
         </label>
       </div>
       <footer className={css.foot}>
-        {(blocked ?? failure) && !sending && <Notice tone="danger">{blocked ?? failure}</Notice>}
+        {notSent && !sending && <Notice tone="danger">{notSent}</Notice>}
         <Button type="submit" variant="primary" size="lg" loading={sending} className={css.submit}>
           {schema.submitLabel || 'Send'}
         </Button>

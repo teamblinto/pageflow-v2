@@ -8,7 +8,8 @@ import { plural } from '@/lib/format'
 import { Button } from '@/ui/Button'
 import { Dialog } from '@/ui/Dialog'
 import { Radio } from '@/ui/Field'
-import { cleanDetails, type Details } from './details'
+import { useFieldErrors } from '../auth/useFieldErrors'
+import { cleanDetails, detailProblems, type Details } from './details'
 import { pickFiles, readFiles } from './importFiles'
 import { IssueList } from './IssueList'
 import { TemplateFields } from './TemplateFields'
@@ -27,12 +28,13 @@ export function NewTemplateDialog({ onClose }: { onClose: () => void }) {
   const [start, setStart] = useState<'blank' | 'import'>('blank')
   const [imported, setImported] = useState<Imported | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
+  const { form, errors, show, clear, fromServer } = useFieldErrors()
   const create = useAction(api.templates.create, {
     onSuccess: ({ id }) => void navigate({ to: '/templates/$templateId/edit', params: { templateId: id } }),
-    onError: (error) => Boolean(error.fields['name']),
+    onError: fromServer,
   })
   const submit = () => {
-    if (create.isPending) return
+    if (create.isPending || show(detailProblems(details))) return
     if (start === 'import' && !imported) return setFileError('Choose your files first.')
     create.mutate({ ...cleanDetails(details), ...(start === 'import' && imported ? { files: imported.files } : {}) })
   }
@@ -52,6 +54,7 @@ export function NewTemplateDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <form
+        ref={form}
         id={formId}
         noValidate
         className={css.form}
@@ -60,7 +63,7 @@ export function NewTemplateDialog({ onClose }: { onClose: () => void }) {
           submit()
         }}
       >
-        <TemplateFields value={details} onChange={setDetails} error={create.error} />
+        <TemplateFields value={details} onChange={setDetails} errors={errors} clear={clear} />
         <fieldset className={css.start}>
           <legend>Start with</legend>
           <Radio name={`${formId}-start`} label="A blank page" hint="A short working example you can build on." checked={start === 'blank'} onChange={() => setStart('blank')} />

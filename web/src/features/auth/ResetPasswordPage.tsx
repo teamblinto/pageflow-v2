@@ -16,7 +16,7 @@ export default function ResetPasswordPage({ token }: { token: string }) {
   const navigate = useNavigate()
   const [password, setPassword] = useState('')
   const { form, errors, show, clear, fromServer } = useFieldErrors()
-  const check = useQuery({ queryKey: ['reset', token], queryFn: () => api.auth.checkResetToken(token), gcTime: 0, staleTime: Infinity })
+  const check = useQuery({ queryKey: ['public', 'reset', token], queryFn: () => api.auth.checkResetToken(token), gcTime: 0, staleTime: Infinity })
   const reset = useAction(api.auth.resetPassword, {
     success: 'Password changed. You’re signed in.',
     onSuccess: (user) => {

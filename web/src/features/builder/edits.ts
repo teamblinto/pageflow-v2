@@ -1,4 +1,4 @@
-import { validateContent, type ContentIssue, type PageContent, type SlotManifest, type SlotValue } from '@pageflow/shared'
+import { MAX, validateContent, type ContentIssue, type PageContent, type SlotManifest, type SlotValue } from '@pageflow/shared'
 
 /**
  * Unsaved changes as an overlay on the saved page. Because only touched keys are
@@ -59,6 +59,14 @@ export function collisions(edits: Edits, base: PageContent, current: PageContent
   ].map(([key]) => key)
 }
 
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
+/** "A, B and 12 more", with as many names as fit. */
+function listNames(names: string[], max: number): string {
+  let text = names.join(', ')
+  for (let shown = names.length - 1; text.length > max && shown > 0; shown--) text = `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
+  return cut(text, max)
+}
+
 /** One line for the history, for example "Edited Hero, Services". */
 export function describeEdits(manifest: SlotManifest, edits: Edits): string {
   const label = (key: string | null | undefined) => manifest.sections.find((s) => s.key === key)?.label ?? 'page details'
@@ -66,7 +74,7 @@ export function describeEdits(manifest: SlotManifest, edits: Edits): string {
   if (Object.keys(edits.variables).length) touched.add('style')
   const toggled = Object.entries(edits.hidden).map(([key, hidden]) => ({ name: label(key), hidden }))
   const [first] = toggled
-  if (touched.size === 0 && toggled.length === 1 && first) return `${first.hidden ? 'Hid' : 'Showed'} ${first.name}`
+  if (touched.size === 0 && toggled.length === 1 && first) return cut(`${first.hidden ? 'Hid' : 'Showed'} ${first.name}`, MAX.revisionSummary)
   for (const { name } of toggled) touched.add(name)
-  return `Edited ${[...touched].join(', ')}`
+  return `Edited ${listNames([...touched], MAX.revisionSummary - 'Edited '.length)}`
 }

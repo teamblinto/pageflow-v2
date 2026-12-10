@@ -217,3 +217,7 @@ legend .listHint {
   flex: 1;
   color: var(--danger);
 }
+.limit {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}

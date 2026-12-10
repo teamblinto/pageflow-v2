@@ -102,7 +102,6 @@ export function CodexDialog({ initial, guard, onClose }: CodexDialogProps) {
               Waiting for you to enter the code. <TimeLeft key={signIn.expiresAt} until={signIn.expiresAt} />
             </span>
           </p>
-          {import.meta.env.DEV && <p className={css.devHint}>For review, the code is approved by itself after a few seconds.</p>}
         </>
       )}
     </Dialog>

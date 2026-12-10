@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
+    "build": "vite build && node scripts/check-dist.mjs",
+    "dev:mock": "vite --mode mock --port 4301",
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test && vite build && node scripts/check-dist.mjs && playwright test -c playwright.real.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",

@@ -2,15 +2,24 @@
   "name": "pageflow",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "dev": "pnpm --filter web dev",
-    "build": "pnpm --filter web build",
-    "preview": "pnpm --filter web preview",
-    "typecheck": "pnpm -r typecheck",
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "cli": "node scripts/cli.mjs",
+    "stack": "node scripts/stack.mjs start",
+    "stack:stop": "node scripts/stack.mjs stop",
+    "stack:logs": "node scripts/stack.mjs logs",
+    "stack:cli": "node scripts/stack.mjs cli",
+    "typecheck": "node scripts/pnpm.mjs -r typecheck",
     "lint": "eslint . --max-warnings 0",
-    "test": "pnpm --filter web test",
-    "e2e": "pnpm --filter web e2e",
-    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm e2e"
+    "test": "node scripts/pnpm.mjs -r test",
+    "build": "node scripts/pnpm.mjs -r build",
+    "e2e": "node scripts/pnpm.mjs --filter web e2e",
+    "e2e:install": "node scripts/pnpm.mjs --filter web exec playwright install chromium",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run e2e"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

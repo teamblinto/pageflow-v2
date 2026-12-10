@@ -1,26 +1,29 @@
+import { MAX } from '@pageflow/shared'
 import { Link } from '@tanstack/react-router'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
-import { useAction, useMe } from '@/api/queries'
-import { DevSignIn } from '@/app/DevSignIn'
+import { useAction, useMe, useSignInMethods } from '@/api/queries'
 import { Button } from '@/ui/Button'
+import { Notice } from '@/ui/Feedback'
 import { Field, Input } from '@/ui/Field'
 import css from './auth.module.css'
-import { AuthLayout } from './AuthLayout'
+import { AuthLayout, FieldSkeleton } from './AuthLayout'
 import formCss from './form.module.css'
 import { GoogleMark } from './GoogleMark'
+import { googleProblem } from './googleProblem'
 import { PasswordField } from './PasswordField'
 import { setSessionUser, useLeaveTo } from './session'
 import { useFieldErrors } from './useFieldErrors'
 import { emailProblem } from './validate'
 
-export default function SignInPage({ next }: { next: string }) {
+export default function SignInPage({ next, problem }: { next: string; problem: string | null }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const { form, errors, show, clear } = useFieldErrors()
   useLeaveTo(next, Boolean(useMe().data))
 
-  const google = useAction(api.auth.signInWithGoogle, { onSuccess: setSessionUser })
+  const methods = useSignInMethods()
+  const google = useAction(() => api.auth.signInWithGoogle({ next }), { onSuccess: setSessionUser })
   const signIn = useAction(api.auth.signIn, {
     onSuccess: setSessionUser,
     onError: (error) => error.code === 'invalid' && show({ password: error.message }),
@@ -29,20 +32,35 @@ export default function SignInPage({ next }: { next: string }) {
     e.preventDefault()
     if (!show({ email: emailProblem(email), password: password ? null : 'Enter your password.' })) signIn.mutate({ email, password })
   }
+  // What is offered must not move under a hand that is already typing.
+  if (methods.isPending)
+    return (
+      <AuthLayout title="Sign in to Pageflow">
+        <div role="status">
+          <span className="sr-only">Loading</span>
+          <FieldSkeleton />
+          <FieldSkeleton />
+        </div>
+      </AuthLayout>
+    )
   return (
     <AuthLayout
       title="Sign in to Pageflow"
-      foot={
-        <>
-          <p>Pageflow is by invitation only. To join, ask your workspace owner for an invite.</p>
-          {import.meta.env.DEV && <DevSignIn next={next} />}
-        </>
-      }
+      foot={<p>Pageflow is by invitation only. To join, ask your workspace owner for an invite.</p>}
     >
-      <Button icon={<GoogleMark />} loading={google.isPending} onClick={() => google.mutate()}>
-        Continue with Google
-      </Button>
-      <p className={css.or}>or</p>
+      {problem && google.isIdle && signIn.isIdle && (
+        <div className={css.problem}>
+          <Notice tone="danger">{googleProblem(problem)}</Notice>
+        </div>
+      )}
+      {methods.data?.google && (
+        <>
+          <Button icon={<GoogleMark />} loading={google.isPending} onClick={() => google.mutate()}>
+            Continue with Google
+          </Button>
+          <p className={css.or}>or</p>
+        </>
+      )}
       <form ref={form} noValidate onSubmit={submit} className={css.form}>
         <Field label="Email" error={errors.email} required className={formCss.field}>
           {(control) => (
@@ -50,6 +68,7 @@ export default function SignInPage({ next }: { next: string }) {
               {...control}
               name="email"
               type="email"
+              maxLength={MAX.email}
               autoComplete="username"
               value={email}
               onChange={(e) => {

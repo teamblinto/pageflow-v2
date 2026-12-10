@@ -6,7 +6,7 @@ import { Notice, Spinner } from '@/ui/Feedback'
 import { Switch } from '@/ui/Field'
 import css from './content.module.css'
 import { slotOfPath } from './edits'
-import { EditingPaused, ScalarField } from './fields'
+import { EditingPaused, HoldText, ScalarField } from './fields'
 import { ListField } from './ListField'
 import { StyleFields } from './StyleFields'
 import type { ContentDraft } from './useContentDraft'
@@ -73,7 +73,9 @@ export function ContentPanel({ manifest, content, draft, paused, open, onOpen, t
           if (!e.currentTarget.contains(e.relatedTarget)) onReveal(null)
         }}
       >
-        <EditingPaused value={paused !== null}>{children}</EditingPaused>
+        <EditingPaused value={paused !== null}>
+          <HoldText value={draft.hold}>{children}</HoldText>
+        </EditingPaused>
       </fieldset>
     </details>
   )
@@ -117,13 +119,12 @@ export function ContentPanel({ manifest, content, draft, paused, open, onOpen, t
 
 /** Quiet unless something needs the person. */
 export function SaveState({ draft }: { draft: ContentDraft }) {
-  const held = draft.issues.length > 0
   return (
     <div className={css.saveState} role="status">
       {draft.status === 'saving' ? <><Spinner /> Saving</>
         : draft.status === 'failed' ? <><span className={css.failed}>Not saved. {draft.error}</span><Button size="sm" variant="ghost" onClick={() => void draft.flush()}>Try again</Button></>
           : draft.status === 'collision' ? 'Not saved'
-            : draft.status === 'unsaved' ? (held ? 'Fix the marked field to save it' : 'Saving') : 'All changes saved'}
+            : draft.status === 'unsaved' ? (draft.invalid ? 'Fix the marked field to save it' : 'Saving') : 'All changes saved'}
     </div>
   )
 }

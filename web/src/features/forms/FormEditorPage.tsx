@@ -1,13 +1,14 @@
-import { ApiError, type FormDetail } from '@pageflow/shared'
+import { ApiError, MAX, type FormDetail } from '@pageflow/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { api } from '@/api'
-import { keys, useAction, useForm } from '@/api/queries'
+import { keys, storeSaved, useAction, useForm } from '@/api/queries'
 import { Button } from '@/ui/Button'
 import { ErrorState, Loaded, Skeleton } from '@/ui/Feedback'
 import { Field, Input, Textarea } from '@/ui/Field'
 import { useToast } from '@/ui/Toast'
+import { tooLong } from '../auth/validate'
 import css from './editor.module.css'
 import { FormFrame, FormFrameError, FormFrameLoading } from './FormFrame'
 import { PreviewDialog } from './PreviewDialog'
@@ -60,6 +61,7 @@ function Editor({ form }: { form: FormDetail }) {
   const previewButton = useRef<HTMLButtonElement>(null)
   const title = useRef<HTMLTextAreaElement>(null)
 
+  const introProblem = tooLong(draft.description, MAX.formDescription)
   const problems = checked ? findProblems(draft) : []
   const changed = form.live === null || !sameSchema(form.live.schema, draft)
   const publish = useAction(
@@ -70,7 +72,7 @@ function Editor({ form }: { form: FormDetail }) {
     },
     {
       onSuccess: (saved) => {
-        client.setQueryData(keys.form(form.id), saved)
+        storeSaved(client, keys.form(form.id), saved)
         setChecked(false)
         // The publish button is about to disappear.
         previewButton.current?.focus({ preventScroll: true })
@@ -103,6 +105,7 @@ function Editor({ form }: { form: FormDetail }) {
             aria-label="Form title"
             rows={1}
             placeholder={NEW_TITLE}
+            maxLength={MAX.formTitle}
             className={css.title}
             // A new form starts with its name.
             // eslint-disable-next-line jsx-a11y/no-autofocus
@@ -158,20 +161,27 @@ function Editor({ form }: { form: FormDetail }) {
           </h2>
           <textarea
             aria-label="Introduction"
+            aria-invalid={introProblem ? true : undefined}
+            aria-describedby={introProblem ? 'intro-problem' : undefined}
             rows={1}
             placeholder="Add a short introduction"
             className={css.description}
             value={draft.description}
             onChange={(e) => store.edit((d) => ({ ...d, description: e.target.value }))}
           />
+          {introProblem && (
+            <p id="intro-problem" className={css.problem} role="alert">
+              {introProblem}
+            </p>
+          )}
           <QuestionList schema={draft} store={store} settle={settle} problems={problems} activeId={activeId} onActivate={setActiveId} />
         </section>
         <section aria-labelledby="ending-title" className={css.ending}>
           <h2 id="ending-title">Sending</h2>
           <Field label="Button text">
-            {(control) => <Input {...control} className={css.buttonText} placeholder="Send" value={draft.submitLabel} onChange={(e) => store.edit((d) => ({ ...d, submitLabel: e.target.value }))} />}
+            {(control) => <Input {...control} className={css.buttonText} placeholder="Send" maxLength={MAX.submitLabel} value={draft.submitLabel} onChange={(e) => store.edit((d) => ({ ...d, submitLabel: e.target.value }))} />}
           </Field>
-          <Field label="Thank-you message" hint="Shown after a client sends their answers.">
+          <Field label="Thank-you message" hint="Shown after a client sends their answers." error={tooLong(draft.thanksMessage, MAX.thanksMessage)}>
             {(control) => <Textarea {...control} rows={2} value={draft.thanksMessage} onChange={(e) => store.edit((d) => ({ ...d, thanksMessage: e.target.value }))} />}
           </Field>
         </section>

@@ -1,23 +1,12 @@
-import { readTemplate, renderPage, slotText, type Answers, type BriefAnswer, type FormSchema, type Message, type TemplateVersion } from '@pageflow/shared'
+import { answersToBrief, checkPage, readTemplate, type Answers, type FormSchema, type Message, type TemplateVersion } from '@pageflow/shared'
 import { PAGE_HOSTS } from './services'
 import { SCHEMA, type Db, type FormRow, type SubmissionRow, type TemplateRow } from './db'
-import { checkPage, composeAll } from './compose'
+import { composeAll } from './compose'
 import { brandForm, briefAnswers, briefForm, DEFAULT_PROMPT, eventAnswers, eventForm, testimonialForm } from './seedData'
 import { sampleTemplates } from './templates'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
-
-/** Copies a client's answers into the editable brief of a project. */
-export const answersToBrief = (schema: FormSchema, answers: Answers): BriefAnswer[] =>
-  schema.fields
-    .filter((f) => f.type !== 'section')
-    .map((f) => {
-      const value = answers[f.id]
-      const text = Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v : v.name)).join(', ') : (value ?? '')
-      return { id: f.id, label: f.label, value: text }
-    })
-    .filter((a) => a.value !== '')
 
 interface SeedProject {
   id: string
@@ -100,6 +89,7 @@ export function createSeed(now = Date.now()): Db {
       { id: 'inv_1', email: 'sofia@fieldnote.example', invitedBy: 'u_maya', createdAt: at(DAY), expiresAt: ahead(6 * DAY), status: 'pending', token: 'welcome-sofia' },
       { id: 'inv_2', email: 'contractor@longdomainforstudiopartners.example', invitedBy: 'u_maya', createdAt: at(12 * DAY), expiresAt: at(5 * DAY), status: 'expired', token: 'expired-invite' },
     ],
+    setupTokens: ['owner-setup'],
     resets: [{ token: 'reset-maya', email: 'maya@fieldnote.example', expiresAt: ahead(365 * DAY) }],
     workspace: { name: 'Fieldnote Studio', defaultPrompt: DEFAULT_PROMPT, membersCanUseAi: true, shareLinkDays: 7, pageHosts: PAGE_HOSTS },
     connections: [
@@ -145,6 +135,7 @@ export function createSeed(now = Date.now()): Db {
       templateVersionId: tv.id,
       content: final,
       rev,
+      draftRev: 4,
       checks,
       buildThreadId: threadId,
       createdAt: at(p.ago + HOUR),
@@ -197,7 +188,6 @@ export function createSeed(now = Date.now()): Db {
         message(4, 'assistant', [{ type: 'text', text: refine.reply }, { type: 'revision', rev: 2, changed: ['Hero'] }], p.ago),
       )
     if (p.slug) {
-      const content = live === 1 ? built : final
       db.pageLinks.push({ projectId: p.id, slug: p.slug, oldSlugs: [], visibility: p.visibility ?? 'private', noindex: p.visibility !== 'public', shareLinks: [] })
       db.publications.push({
         id: `pub_${p.id}_1`,
@@ -206,8 +196,6 @@ export function createSeed(now = Date.now()): Db {
         createdAt: at(p.ago + HOUR / 2),
         createdBy: p.by,
         live: true,
-        title: slotText(content.slots['meta.title']) || p.name,
-        html: renderPage(tv.files, content),
       })
     }
   }
@@ -257,6 +245,7 @@ export function createSeed(now = Date.now()): Db {
     templateVersionId: null,
     content: null,
     rev: 0,
+    draftRev: 3,
     checks: [],
     buildThreadId: null,
     createdAt: at(1.6 * DAY),

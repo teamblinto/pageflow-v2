@@ -1,4 +1,4 @@
-import type { Workspace } from '@pageflow/shared'
+import { MAX, type Workspace } from '@pageflow/shared'
 import { useState, type SubmitEvent } from 'react'
 import { api } from '@/api'
 import { keys, queryClient, useAction, useWorkspace } from '@/api/queries'
@@ -9,6 +9,7 @@ import { Loaded, Skeleton } from '@/ui/Feedback'
 import { Field, Input, Select, Textarea } from '@/ui/Field'
 import formCss from '../auth/form.module.css'
 import { useFieldErrors } from '../auth/useFieldErrors'
+import { tooLong } from '../auth/validate'
 import { SaveRow } from './SaveRow'
 import { Section } from './Section'
 import css from './settings.module.css'
@@ -57,16 +58,16 @@ function GeneralForm({ saved }: { saved: Workspace }) {
   }
   const submit = (e: SubmitEvent) => {
     e.preventDefault()
-    if (!dirty || show({ name: name.trim() ? null : 'Enter a workspace name.', defaultPrompt: defaultPrompt.trim() ? null : 'Enter a default prompt.' })) return
+    if (!dirty || show({ name: name.trim() ? null : 'Enter a workspace name.', defaultPrompt: defaultPrompt.trim() ? tooLong(defaultPrompt, MAX.defaultPrompt) : 'Enter a default prompt.' })) return
     save.mutate({ patch: { name: name.trim(), defaultPrompt: defaultPrompt.trim(), shareLinkDays }, from: edits })
   }
   return (
     <form ref={form} noValidate onSubmit={submit} className={cx(css.form, css.wideForm)}>
       <Field label="Workspace name" error={errors.name} required className={cx(formCss.field, css.short)}>
-        {(control) => <Input {...control} name="name" autoComplete="organization" maxLength={60} value={name} onChange={(e) => edit({ name: e.target.value })} />}
+        {(control) => <Input {...control} name="name" autoComplete="organization" maxLength={MAX.workspaceName} value={name} onChange={(e) => edit({ name: e.target.value })} />}
       </Field>
-      <Field label="Default prompt" hint="New projects start with this. It can be changed for each project." error={errors.defaultPrompt} required className={formCss.field}>
-        {(control) => <Textarea {...control} name="defaultPrompt" autoComplete="off" maxLength={2000} value={defaultPrompt} onChange={(e) => edit({ defaultPrompt: e.target.value })} />}
+      <Field label="Default prompt" hint="New projects start with this. It can be changed for each project." error={tooLong(defaultPrompt, MAX.defaultPrompt) ?? errors.defaultPrompt} required className={formCss.field}>
+        {(control) => <Textarea {...control} name="defaultPrompt" autoComplete="off" value={defaultPrompt} onChange={(e) => edit({ defaultPrompt: e.target.value })} />}
       </Field>
       <Field label="Share links last" hint="For new links to private pages. Links you already sent don’t change." className={cx(formCss.field, css.short)}>
         {(control) => (

@@ -1,4 +1,4 @@
-import { ApiError, type Answers, type PublicForm } from '@pageflow/shared'
+import { ApiError, type Answers, type FormSchema, type PublicForm } from '@pageflow/shared'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/api'
@@ -31,15 +31,26 @@ function PublicFormLoader({ publicId }: { publicId: string }) {
 }
 
 const storageKey = (publicId: string) => `pf-answers-${publicId}`
-function readAnswers(form: PublicForm): Answers {
+/** One response, from the first answer until the server has it. */
+interface OpenResponse {
+  /** Sent again with a retry, so a response that arrived without an answer to us isn't stored twice. */
+  key: string
+  /** It was sent, and may have arrived. */
+  sent: boolean
+  answers: Answers
+}
+const newResponse = (answers: Answers = {}): OpenResponse => ({ key: crypto.randomUUID(), sent: false, answers })
+function readResponse(form: PublicForm): OpenResponse {
   try {
-    return fitAnswers(form.schema, JSON.parse(sessionStorage.getItem(storageKey(form.publicId)) ?? 'null'))
+    const stored = JSON.parse(sessionStorage.getItem(storageKey(form.publicId)) ?? 'null') as Partial<OpenResponse> | null
+    const answers = fitAnswers(form.schema, stored?.answers)
+    return typeof stored?.key === 'string' ? { key: stored.key, sent: stored.sent === true, answers } : newResponse(answers)
   } catch {
-    return {}
+    return newResponse()
   }
 }
-function keepAnswers(publicId: string, answers: Answers) {
-  const store = (value: Answers) => sessionStorage.setItem(storageKey(publicId), JSON.stringify(value))
+function keepResponse(publicId: string, { answers, ...rest }: OpenResponse) {
+  const store = (value: Answers) => sessionStorage.setItem(storageKey(publicId), JSON.stringify({ ...rest, answers: value }))
   try {
     store(answers)
   } catch {
@@ -51,7 +62,7 @@ function keepAnswers(publicId: string, answers: Answers) {
     }
   }
 }
-function forgetAnswers(publicId: string) {
+function forgetResponse(publicId: string) {
   try {
     sessionStorage.removeItem(storageKey(publicId))
   } catch {
@@ -59,18 +70,27 @@ function forgetAnswers(publicId: string) {
   }
 }
 
+/** What was wrong with single answers. Text over the size limit is named by its place in the request. */
+const byQuestion = (schema: FormSchema, { fields }: ApiError) =>
+  Object.fromEntries(
+    Object.entries(fields)
+      .map(([name, message]) => [name.replace(/^answers\./, '').replace(/\..*/, ''), message] as const)
+      .filter(([id]) => schema.fields.some((f) => f.id === id)),
+  )
+
 function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<PublicForm | undefined> }) {
   const { publicId, schema, workspaceName } = form
   const confirm = useConfirm()
-  const [answers, setAnswers] = useState(() => readAnswers(form))
+  const [response, setResponse] = useState(() => readResponse(form))
+  const { answers } = response
   const [restored, setRestored] = useState(() => Object.values(answers).some((v) => !isEmpty(v)))
   const [updated, setUpdated] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const send = useAction(api.publicForms.submit, { onError: () => true })
   useDocumentTitle(`${schema.title} · ${workspaceName}`)
   useEffect(() => {
-    if (!send.isSuccess) keepAnswers(publicId, answers)
-  }, [publicId, answers, send.isSuccess])
+    if (!send.isSuccess) keepResponse(publicId, response)
+  }, [publicId, response, send.isSuccess])
 
   if (send.isSuccess)
     return (
@@ -82,18 +102,25 @@ function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<P
       </>
     )
 
+  // The server ignores a key it knows. If the first try did arrive, changed answers are a response of their own.
+  const change = (update: (current: Answers) => Answers) =>
+    setResponse((now) => (now.sent ? newResponse(update(now.answers)) : { ...now, answers: update(now.answers) }))
   const submit = async (clean: Answers, trap: string) => {
     setFailure(null)
+    setResponse((now) => ({ ...now, sent: true }))
     try {
-      await send.mutateAsync({ publicId, versionId: form.versionId, answers: clean, trap })
-      forgetAnswers(publicId)
+      await send.mutateAsync({ publicId, versionId: form.versionId, key: response.key, answers: clean, trap })
+      forgetResponse(publicId)
       return {}
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
-      if (error.code === 'invalid' && Object.keys(error.fields).length > 0) return error.fields
+      // An earlier try may still have arrived.
+      if (error.code !== 'network' && !response.sent) setResponse((now) => (now.key === response.key ? { ...now, sent: false } : now))
+      const problems = byQuestion(schema, error)
+      if (Object.keys(problems).length > 0) return problems
       const latest = error.code === 'conflict' ? await reload() : undefined
       if (latest) {
-        setAnswers((current) => fitAnswers(latest.schema, current))
+        setResponse((now) => ({ ...now, answers: fitAnswers(latest.schema, now.answers) }))
         setUpdated(true)
         setFailure('The questions changed while you were answering. Your answers are still here. Check them and send again.')
       } else setFailure(`${error.message} Your answers are still here.`)
@@ -102,7 +129,7 @@ function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<P
   }
   const startOver = async () => {
     if (!(await confirm({ title: 'Clear your answers?', body: 'Everything you filled in on this form will be removed.', confirmLabel: 'Clear answers', danger: true }))) return
-    setAnswers({})
+    setResponse(newResponse())
     setRestored(false)
   }
   return (
@@ -111,7 +138,7 @@ function Answering({ form, reload }: { form: PublicForm; reload: () => Promise<P
       <RespondentForm
         schema={schema}
         answers={answers}
-        onAnswers={setAnswers}
+        onAnswers={change}
         upload={(file) => api.publicForms.upload(publicId, file)}
         onSubmit={submit}
         failure={failure}
