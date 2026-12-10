@@ -1,5 +1,5 @@
 import type { PreviewSource, ProjectDetail, TemplateSummary, TemplateVersion } from '@pageflow/shared'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useTemplates } from '@/api/queries'
 import { useIsMobile } from '@/lib/useMedia'
 import { Button, LinkButton } from '@/ui/Button'
@@ -35,6 +35,12 @@ function Picker({ templates, project, draft, error }: { templates: Ready[]; proj
   const pinned = project.templateVersion
   const own = pinned?.projectId && draft.templateVersionId === pinned.id ? pinned : null
   const selected = own?.templateId ?? (draft.templateVersionId === pinned?.id ? pinned?.templateId : templates.find((t) => t.latest.id === draft.templateVersionId)?.id)
+  // With one template there is nothing to choose.
+  const only = templates.length === 1 && draft.templateVersionId === null ? templates[0]?.latest.id : undefined
+  const { save } = draft
+  useEffect(() => {
+    if (only) void save({ templateVersionId: only })
+  }, [only, save])
   const choose = async (template: Ready) => {
     if (template.id === selected) return
     if (own && !(await confirm({ title: 'Choose another template?', body: 'The template edits you made for this project won’t be used.', confirmLabel: 'Choose it' }))) return

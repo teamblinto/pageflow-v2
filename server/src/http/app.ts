@@ -1,6 +1,7 @@
 import { ApiError } from '@pageflow/shared'
 import { Hono } from 'hono'
 import { authRoutes } from '../auth'
+import { figmaRoutes } from '../figma/routes'
 import { mediaRoutes } from '../media'
 import { openRoutes, privatePages, publicPages } from '../publishing'
 import type { Services } from '../services'
@@ -32,6 +33,7 @@ function appSite(s: Services): Hono<AppEnv> {
   })
   app.route('/api/rpc', rpcRoutes(s))
   app.route('/', authRoutes(s))
+  app.route('/', figmaRoutes(s))
   app.route('/', mediaRoutes(s))
   app.route('/open', openRoutes(s))
   app.all('/api/*', () => {

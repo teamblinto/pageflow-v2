@@ -74,7 +74,7 @@ it('doesn’t take its own save for somebody else’s when the answer got lost',
 })
 
 it('saves a template draft as soon as the server is back', async () => {
-  const template = await api.templates.get('tpl_studio')
+  const template = await api.templates.get('tpl_leadgen')
   const files: TemplateFiles = template.latest!.files
   const client = new QueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -85,7 +85,7 @@ it('saves a template draft as soon as the server is back', async () => {
   expect([result.current.status, save.mock.calls.length]).toEqual(['failed', 1])
   act(reconnected)
   await vi.waitFor(() => expect(result.current.status).toBe('saved'))
-  expect((await api.templates.get('tpl_studio')).draft?.files['script.js']).toBe('// offline')
+  expect((await api.templates.get('tpl_leadgen')).draft?.files['script.js']).toBe('// offline')
 })
 
 it('takes back “Enter a name.” once there is one', async () => {
@@ -97,7 +97,7 @@ it('takes back “Enter a name.” once there is one', async () => {
 })
 
 it('loads what can be edited in an older version, and keeps the list in place meanwhile', async () => {
-  const { id, latest, draftRev } = await api.templates.get('tpl_studio')
+  const { id, latest, draftRev } = await api.templates.get('tpl_leadgen')
   const html = latest!.files['index.html']
   await api.templates.saveDraft({ templateId: id, rev: draftRev, files: { ...latest!.files, 'index.html': html.replace('</body>', '<p data-pf-text="extra" data-pf-label="Only in the new one">x</p></body>') } })
   await api.templates.publishVersion(id, '')

@@ -1,4 +1,4 @@
-import { ApiError, type AiConnection, type ProviderId } from '@pageflow/shared'
+import { ApiError, type AiConnection } from '@pageflow/shared'
 import type { AiProvider, ToolContent, TurnInput, TurnOutcome } from '../src/ai/contract'
 
 /** What a script can do in one turn. Everything throws once the turn was stopped. */
@@ -26,12 +26,13 @@ export interface FakeProvider extends AiProvider {
   setConnection: (patch: Partial<AiConnection>) => void
 }
 
-const MODELS: Record<ProviderId, ReturnType<AiProvider['models']>> = {
+const plain = { efforts: [], defaultEffort: null, fastMode: false, more: false }
+const MODELS = {
   claude: [
-    { id: 'claude-opus', provider: 'claude', isDefault: true, label: 'Claude Opus', description: 'Best for writing and bigger changes' },
-    { id: 'claude-sonnet', provider: 'claude', isDefault: false, label: 'Claude Sonnet', description: 'Faster, for small edits' },
+    { id: 'claude-opus', provider: 'claude', isDefault: true, label: 'Claude Opus', description: 'Best for writing and bigger changes', efforts: ['low', 'medium', 'high'], defaultEffort: 'high', fastMode: true, more: false },
+    { ...plain, id: 'claude-sonnet', provider: 'claude', isDefault: false, label: 'Claude Sonnet', description: 'Faster, for small edits' },
   ],
-  codex: [{ id: 'codex-default', provider: 'codex', isDefault: false, label: 'Codex', description: 'Uses the ChatGPT subscription' }],
+  codex: [{ ...plain, id: 'codex-default', provider: 'codex', isDefault: false, label: 'Codex', description: 'Uses the ChatGPT subscription' }],
 }
 class Stopped extends Error {}
 
@@ -40,10 +41,11 @@ class Stopped extends Error {}
  * `createCore`. The connection changes through the normal sign-in methods: any code or
  * token that has the right form works, and Codex is approved on the first poll.
  */
-export function createFakeProvider(o: { id?: ProviderId; script?: FakeScript; connected?: boolean; /** Plays a process that only ends when it is killed. */ stubborn?: boolean } = {}): FakeProvider {
+export function createFakeProvider(o: { id?: 'claude' | 'codex'; script?: FakeScript; connected?: boolean; /** Plays a process that only ends when it is killed. */ stubborn?: boolean } = {}): FakeProvider {
   const { id = 'claude', stubborn = false } = o
-  const signedOut: AiConnection = { provider: id, status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null }
-  const signedIn = (plan: string): AiConnection => ({ provider: id, status: 'connected', account: 'owner@example.com', plan, connectedAt: new Date().toISOString(), resetsAt: null })
+  const name = id === 'claude' ? 'Claude' : 'Codex'
+  const signedOut: AiConnection = { provider: id, name, status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null }
+  const signedIn = (plan: string): AiConnection => ({ provider: id, name, status: 'connected', account: 'owner@example.com', plan, connectedAt: new Date().toISOString(), resetsAt: null })
   let connection = o.connected === false ? signedOut : signedIn(id === 'claude' ? 'Claude Max' : 'ChatGPT Plus')
   let started = false
   let sessions = 0
@@ -53,7 +55,7 @@ export function createFakeProvider(o: { id?: ProviderId; script?: FakeScript; co
 
   const provider: FakeProvider = {
     id,
-    name: id === 'claude' ? 'Claude' : 'Codex',
+    name,
     script: o.script ?? ((turn) => turn.say('Done.')),
     turns,
     get alive() {
@@ -61,6 +63,8 @@ export function createFakeProvider(o: { id?: ProviderId; script?: FakeScript; co
     },
     setConnection: (patch) => void (connection = { ...connection, ...patch }),
     models: () => MODELS[id],
+    limits: () => ({ provider: id, windows: [{ id: 'session', label: 'Session', usedPercent: 35, resetsAt: null, planWide: true }], checkedAt: connection.connectedAt, problem: null }),
+    discover: () => Promise.resolve(),
     connection: () => connection,
     refresh: () => Promise.resolve(connection),
     startTurn(input) {

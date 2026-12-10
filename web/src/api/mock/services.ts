@@ -313,12 +313,18 @@ export function threadSummary(db: Db, row: ThreadRow): ThreadSummary {
   const run = db.runs.findLast((r) => r.threadId === row.id && ACTIVE.has(r.status)) ?? null
   return { id: row.id, kind: row.kind, title: row.title, updatedAt: row.updatedAt, activeRun: run }
 }
-export const threadDetail = (db: Db, row: ThreadRow): ThreadDetail => ({
-  ...threadSummary(db, row),
-  projectId: row.projectId,
-  messages: db.messages.filter((m) => m.threadId === row.id),
-  lastRun: db.runs.findLast((r) => r.threadId === row.id) ?? null,
-})
+export function threadDetail(db: Db, row: ThreadRow): ThreadDetail {
+  const runs = db.runs.filter((r) => r.threadId === row.id)
+  const reported = runs.flatMap((r) => r.usage ?? [])
+  const sum = (key: 'inputTokens' | 'cachedTokens' | 'outputTokens') => reported.reduce((total, u) => total + (u[key] ?? 0), 0)
+  return {
+    ...threadSummary(db, row),
+    projectId: row.projectId,
+    messages: db.messages.filter((m) => m.threadId === row.id),
+    lastRun: runs.at(-1) ?? null,
+    usage: { inputTokens: sum('inputTokens'), cachedTokens: sum('cachedTokens'), outputTokens: sum('outputTokens'), reported: reported.length, unreported: runs.filter((r) => !r.usage && !ACTIVE.has(r.status)).length },
+  }
+}
 export function getThread(db: Db, id: Id, user: UserRow): ThreadRow {
   const row = db.threads.find((t) => t.id === id)
   // Chats are private to their author. Build threads are shared.

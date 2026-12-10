@@ -18,12 +18,16 @@ export class ConnectionState {
   constructor(
     id: ProviderId,
     private readonly s: Pick<Core, 'db' | 'bus'>,
+    name: string,
   ) {
     this.#key = `ai.connection.${id}`
-    this.#none = { provider: id, status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null }
+    this.#none = { provider: id, name, status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null }
   }
   get(): AiConnection {
-    const { connection, retryAt } = this.s.db.setting<Stored>(this.#key) ?? { connection: this.#none, retryAt: null }
+    const stored = this.s.db.setting<Stored>(this.#key)
+    // One from before an update can lack the name.
+    const connection = { ...this.#none, ...stored?.connection }
+    const retryAt = stored?.retryAt ?? null
     return connection.status === 'limited' && (retryAt === null || isPast(retryAt)) ? { ...connection, status: 'connected', resetsAt: null } : connection
   }
   /** After a sign-in. */

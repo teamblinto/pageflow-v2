@@ -66,7 +66,7 @@ test('the one-time link creates the owner', async () => {
   await expect(member.getByRole('heading', { name: 'This setup link no longer works' })).toBeVisible()
   problems.length = 0 // The browser logs the refusal, which is what this is about.
   await owner.goto(`${APP}/templates`)
-  for (const name of ['Practice', 'Workshop', 'Launch']) await expect(owner.getByText(name, { exact: true }).first()).toBeVisible()
+  await expect(owner.getByText('Lead generation', { exact: true }).first()).toBeVisible()
 })
 
 test('a member joins with the link in their email', async () => {
@@ -133,7 +133,8 @@ test('prompt, response, template, review, build', async () => {
   await member.getByRole('button', { name: 'Start project' }).click()
   await member.getByRole('radio', { name: /Brightwell Solar/ }).check()
   await member.getByRole('button', { name: 'Continue' }).click()
-  await member.getByRole('radio', { name: /Workshop/ }).check()
+  // The only template is already chosen.
+  await expect(member.getByRole('radio', { name: /Lead generation/ })).toBeChecked()
   await member.getByRole('button', { name: 'Continue' }).click()
   const answer = member.getByRole('textbox', { name: 'What do you do?' })
   await answer.fill('We plan and fit solar panels on family homes.')
@@ -152,7 +153,7 @@ test('prompt, response, template, review, build', async () => {
     await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden()
   }
   await expect(preview(member).getByText('We plan and fit solar panels on family homes.')).toBeVisible()
-  await expect(preview(member).getByText('12', { exact: true })).toHaveCount(0)
+  await expect(preview(member).getByText('Rating or review count line')).toHaveCount(0)
   // The client's own picture, loaded in the sandbox.
   await expect.poll(() => preview(member).getByRole('img', { name: 'Solar panels on a roof' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2)
 })

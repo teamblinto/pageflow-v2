@@ -69,7 +69,10 @@ export function publishingTools(s: Services): AnyTool[] {
       target: (args, { actor }) => {
         const p = get(actor, args.project)
         if (p.rev !== args.rev) throw new ToolError(`The page is at revision ${p.rev} now, not ${args.rev}, so nothing was done. Look at it again first.`)
-        if (p.status !== 'ready') throw new ToolError(`This page isn’t ready to be published. State: ${p.status.replace('_', ' ')}.${p.checks.length ? `\n${untrusted('page checks', checkLines(p.checks))}` : ''}`)
+        if (p.status !== 'ready') {
+          const problem = `This page isn’t ready to be published. State: ${p.status.replace('_', ' ')}.`
+          throw new ToolError(`${problem}${p.checks.length ? `\n${untrusted('page checks', checkLines(p.checks))}` : ''}`, problem)
+        }
         assertSlug(actor, p.id, wanted(actor, p.id, args).slug)
         return projectRef(p)
       },

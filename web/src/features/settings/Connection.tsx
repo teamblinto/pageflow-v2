@@ -2,6 +2,7 @@ import type { AiConnection, ClaudeSignIn, CodexSignIn } from '@pageflow/shared'
 import { useState } from 'react'
 import { api } from '@/api'
 import { useAction } from '@/api/queries'
+import { PlanLimits } from '@/chat/Usage'
 import { Button } from '@/ui/Button'
 import { useConfirm } from '@/ui/Dialog'
 import { Status, Time, type Tone } from '@/ui/Feedback'
@@ -11,10 +12,8 @@ import { CodexDialog } from './CodexDialog'
 import css from './settings.module.css'
 import type { Guard } from './useReauth'
 
-const providers = {
-  claude: { name: 'Claude', plan: 'Uses a Claude subscription' },
-  codex: { name: 'Codex', plan: 'Uses a ChatGPT subscription' },
-} as const
+/** Each way to sign in needs screens of its own. A provider that isn't here is connected on the server. */
+const SIGN_IN = new Set(['claude', 'codex'])
 const statuses: Record<AiConnection['status'], { label: string; tone: Tone }> = {
   connected: { label: 'Connected', tone: 'success' },
   disconnected: { label: 'Not connected', tone: 'neutral' },
@@ -29,8 +28,7 @@ interface ConnectionProps {
   guard: Guard | null
 }
 export function Connection({ connection, guard }: ConnectionProps) {
-  const { provider, status, account, plan, resetsAt } = connection
-  const { name } = providers[provider]
+  const { name, status, account, plan, resetsAt } = connection
   const { label, tone } = statuses[status]
   return (
     <li className={css.row}>
@@ -39,7 +37,7 @@ export function Connection({ connection, guard }: ConnectionProps) {
           <h3>{name}</h3>
           <Status tone={tone}>{label}</Status>
         </div>
-        <p className={css.rowText}>{guard && account ? [account, plan].filter(Boolean).join(', ') : providers[provider].plan}</p>
+        <p className={css.rowText}>{guard && account ? [account, plan].filter(Boolean).join(', ') : `Uses a subscription that includes ${name}`}</p>
         {status === 'expired' && <p className={css.rowNote}>{guard ? `Reconnect to use ${name} again.` : `The owner needs to reconnect ${name}.`}</p>}
         {status === 'limited' && (
           <p className={css.rowNote}>
@@ -48,20 +46,24 @@ export function Connection({ connection, guard }: ConnectionProps) {
                 Works again <Time iso={resetsAt} />, at {clock(resetsAt)}.
               </>
             ) : (
-              'Works again when the plan resets.'
+              `Works again when the plan resets. ${name} didn’t report when.`
             )}
           </p>
         )}
+        {(status === 'connected' || status === 'limited') && (
+          <div className={css.limits}>
+            <PlanLimits connection={connection} heading={<h4>Plan limits</h4>} />
+          </div>
+        )}
       </div>
-      {guard && <ConnectionActions connection={connection} guard={guard} />}
+      {guard && (SIGN_IN.has(connection.provider) || connection.status !== 'disconnected') && <ConnectionActions connection={connection} guard={guard} />}
     </li>
   )
 }
 
-function ConnectionActions({ connection: { provider, status }, guard }: { connection: AiConnection; guard: Guard }) {
-  const { name } = providers[provider]
-  const needsSignIn = status === 'disconnected' || status === 'expired'
-  const action = status === 'disconnected' ? 'Connect' : status === 'expired' ? 'Reconnect' : 'Disconnect'
+function ConnectionActions({ connection: { provider, name, status }, guard }: { connection: AiConnection; guard: Guard }) {
+  const needsSignIn = SIGN_IN.has(provider) && (status === 'disconnected' || status === 'expired')
+  const action = !needsSignIn ? 'Disconnect' : status === 'expired' ? 'Reconnect' : 'Connect'
   const confirm = useConfirm()
   const toast = useToast()
   const [claude, setClaude] = useState<ClaudeSignIn | null>(null)
@@ -90,7 +92,7 @@ function ConnectionActions({ connection: { provider, status }, guard }: { connec
       <Button size="sm" variant={needsSignIn ? 'secondary' : 'ghost'} aria-label={`${action} ${name}`} loading={start.isPending || disconnect.isPending} onClick={() => (needsSignIn ? start.mutate() : void askDisconnect())}>
         {action}
       </Button>
-      {status === 'expired' && (
+      {needsSignIn && status === 'expired' && (
         <Button size="sm" variant="ghost" aria-label={`Disconnect ${name}`} onClick={() => void askDisconnect()}>
           Disconnect
         </Button>

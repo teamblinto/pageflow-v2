@@ -8,6 +8,7 @@ const EDGE = 8
 export function useFloating(anchor: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>, open: boolean, align: Align): void {
   useLayoutEffect(() => {
     if (!open) return
+    let up = false
     const place = () => {
       const a = anchor.current?.getBoundingClientRect()
       // Writing styles to a ref's element is the point of this hook.
@@ -18,7 +19,8 @@ export function useFloating(anchor: RefObject<HTMLElement | null>, panel: RefObj
       const below = vh - a.bottom - GAP - EDGE
       const above = a.top - GAP - EDGE
       const height = el.scrollHeight
-      const up = height > below && above > below
+      // Doesn't change sides when a search makes it shorter.
+      up = (up || height > below) && above > below
       const left = align === 'start' ? a.left : a.right - el.offsetWidth
       el.style.maxHeight = `${Math.max(120, up ? above : below)}px`
       el.style.left = `${Math.min(Math.max(EDGE, left), Math.max(EDGE, vw - el.offsetWidth - EDGE))}px`

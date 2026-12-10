@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { Logger } from '../../log'
 import { errorText } from '../../util'
-import type { BoundTool, ProviderTurn, TurnErrorCode, TurnInput, TurnOutcome } from '../contract'
+import type { BoundTool, ProviderTurn, TurnErrorCode, TurnInput, TurnOutcome, TurnUsage } from '../contract'
 import { CodexError, type AppServer } from './appServer'
 import { hideSecrets } from '../secrets'
-import { json, list, number, text, type Json } from './json'
+import { json, number, text, type Json } from '../json'
 
 /** What a turn may consist of. Anything else would be a tool of Codex's own. */
 const ITEMS = new Set(['userMessage', 'agentMessage', 'reasoning', 'plan', 'dynamicToolCall', 'functionCallOutput', 'contextCompaction'])
@@ -23,31 +23,34 @@ const CONTAINED = { approvalPolicy: 'never', environments: [] }
 
 type Failure = { code: TurnErrorCode; message: string; resetsAt?: string }
 
-export function codexFailure(error: Json, limits: Json): Failure {
+export function codexFailure(error: Json, { codex: limits = {}, ...models }: Record<string, Json>): Failure {
   const info = error['codexErrorInfo']
   const kind = text(info) || (Object.keys(json(info))[0] ?? '')
   const status = number(json(json(info)[kind])['httpStatusCode'])
   const said = `${text(error['message'])} ${text(error['additionalDetails'])}`.trim()
   if (kind === 'unauthorized' || status === 401 || /\b401\b|unauthori[sz]ed|not logged in|(log|sign) in again|refresh token/i.test(said)) return { code: 'signed_out', message: said || 'Not signed in' }
   if (kind === 'usageLimitExceeded' || /usage limit|hit your limit|quota/i.test(said) || limits['rateLimitReachedType']) {
-    const resetsAt = resetTime(limits)
-    return { code: 'limit', message: said || 'Usage limit reached', ...(resetsAt ? { resetsAt } : {}) }
+    // The plan has room, so it was the allowance of this model.
+    const modelOnly = !isFull(limits) && Object.values(models).some(isFull)
+    const resetsAt = modelOnly ? null : resetTime(limits)
+    return { code: modelOnly ? 'model_limit' : 'limit', message: said || 'Usage limit reached', ...(resetsAt ? { resetsAt } : {}) }
   }
   return { code: 'provider', message: said || 'Codex reported an error' }
 }
+const fullWindows = (limits: Json) => [json(limits['primary']), json(limits['secondary'])].filter((w) => number(w['usedPercent']) >= 100)
+const isFull = (limits: Json) => Boolean(limits['rateLimitReachedType']) || fullWindows(limits).length > 0
 /** A plan has a short and a long window. All that are full have to reset. */
 function resetTime(limits: Json): string | null {
-  const full = [json(limits['primary']), json(limits['secondary'])].filter((w) => number(w['usedPercent']) >= 100).map((w) => number(w['resetsAt']))
-  const last = Math.max(0, ...full)
+  const last = Math.max(0, ...fullWindows(limits).map((w) => number(w['resetsAt'])))
   return last ? new Date(last * 1000).toISOString() : null
 }
 
 /** One turn in a thread of the shared server. */
-export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: () => Promise<string>; limits: () => Json; log: Logger }): ProviderTurn {
+export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: () => Promise<string>; fastTier: string | null; limits: () => Record<string, Json>; /** What each thread had used in all, for every turn of this provider. */ totals: Map<string, number>; log: Logger }): ProviderTurn {
   const { server, log } = o
   const { promise: done, resolve } = Promise.withResolvers<TurnOutcome>()
   const tools = new Map(input.tools.map((t) => [t.name, t]))
-  const usage = { inputTokens: 0, outputTokens: 0, turns: 0 }
+  let usage: TurnUsage | null = null
   const streamed = new Set<string>()
   let threadId = ''
   let turnId = ''
@@ -60,7 +63,7 @@ export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: 
     if (ended) return
     ended = true
     stopListening()
-    resolve({ ...outcome, usage })
+    resolve({ ...outcome, ...(usage ? { usage } : {}) })
   }
   const fail = (error: Failure) => finish(interrupted ? { status: 'interrupted' } : { status: 'failed', error })
 
@@ -89,7 +92,18 @@ export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: 
     return { contentItems: content.map((c) => (c.type === 'text' ? { type: 'inputText', text: c.text } : { type: 'inputImage', imageUrl: `data:${c.mimeType};base64,${c.data}` })), success: !isError }
   }
 
+  /** A request that was refused reports the numbers of the one before it again, and so does a conversation that is opened again. */
+  function isRepeated(p: Json): boolean {
+    const id = text(p['threadId'])
+    const total = number(json(json(p['tokenUsage'])['total'])['totalTokens'])
+    const before = o.totals.get(id)
+    if (total) o.totals.set(id, total)
+    return total > 0 && total === before
+  }
   function notify(method: string, p: Json): void {
+    const isUsage = method === 'thread/tokenUsage/updated'
+    // The numbers of an old conversation can come before the answer that opens it.
+    const repeated = isUsage && p['threadId'] === (threadId || threadIdOf(input.resumeSessionId ?? '')) && isRepeated(p)
     if (!threadId || p['threadId'] !== threadId) return
     const item = json(p['item'])
     const say = (messageId: string, words: string) => input.onEvent({ type: 'text', messageId, text: words })
@@ -105,12 +119,24 @@ export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: 
         log.error('a Codex turn was refused', { item: item['type'] })
         fail({ code: 'provider', message: `Codex used a tool it shouldn’t have: ${text(item['type'])}` })
         return cancel()
-      case 'thread/tokenUsage/updated': {
-        const last = json(json(p['tokenUsage'])['last'])
-        usage.inputTokens += number(last['inputTokens'])
-        usage.outputTokens += number(last['outputTokens'])
-        usage.turns++
+      case 'turn/started':
+        // It can come before the answer to our request.
+        turnId = text(json(p['turn'])['id']) || turnId
         break
+      case 'thread/tokenUsage/updated': {
+        if (repeated || (p['turnId'] && p['turnId'] !== turnId)) return
+        const now = json(p['tokenUsage'])
+        const last = json(now['last'])
+        const before = { inputTokens: 0, cachedTokens: 0, outputTokens: 0, turns: 0, ...usage }
+        const total = number(last['totalTokens'])
+        usage = {
+          inputTokens: before.inputTokens + number(last['inputTokens']),
+          cachedTokens: before.cachedTokens + number(last['cachedInputTokens']),
+          outputTokens: before.outputTokens + number(last['outputTokens']),
+          turns: before.turns + 1,
+          ...(total ? { context: { used: total, max: number(now['modelContextWindow']) || null } } : {}),
+        }
+        return input.onEvent({ type: 'usage', usage })
       }
       case 'error':
         if (!p['willRetry']) lastError = json(p['error'])
@@ -157,7 +183,7 @@ export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: 
     if (interrupted) return finish({ status: 'interrupted' })
     if (session === null) return fail({ code: input.resumeSessionId ? 'resume_failed' : 'provider', message: 'Codex couldn’t open the conversation' })
     input.onEvent({ type: 'session', sessionId: session })
-    const started = await server.request('turn/start', { ...CONTAINED, threadId, model, input: [{ type: 'text', text: input.prompt, text_elements: [] }] })
+    const started = await server.request('turn/start', { ...CONTAINED, threadId, model, ...(input.effort ? { effort: input.effort } : {}), ...(o.fastTier ? { serviceTierForTurn: input.fast ? o.fastTier : 'default' } : {}), input: [{ type: 'text', text: input.prompt, text_elements: [] }] })
     turnId = text(json(started['turn'])['id'])
     // Stopped or refused before we knew what to stop.
     if (interrupted || (ended && calls > input.maxTurns)) cancel()
@@ -176,12 +202,4 @@ export function startCodexTurn(input: TurnInput, o: { server: AppServer; model: 
       finish({ status: 'interrupted' })
     },
   }
-}
-
-/** The model OpenAI recommends for this account. */
-export async function defaultModel(server: AppServer): Promise<string> {
-  const models = list((await server.request('model/list', {}))['data']).map(json)
-  const model = text((models.find((m) => m['isDefault']) ?? models[0])?.['model'])
-  if (!model) throw new Error('This account has no model')
-  return model
 }

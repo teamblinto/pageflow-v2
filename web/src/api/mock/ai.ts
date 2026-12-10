@@ -1,13 +1,18 @@
 import {
   ApiError,
+  type AiConnection,
+  type AiLimits,
   type AssetRef,
   type ChangeEvent,
   type ConfirmationPart,
   type Id,
   type Message,
   type MessagePart,
+  type ModelChoice,
+  type ModelOption,
   type RevisionPart,
   type Run,
+  type RunUsage,
   type ThreadDetail,
   type ToolPart,
 } from '@pageflow/shared'
@@ -32,7 +37,54 @@ const watchers = new Map<Id, Set<Watcher>>()
 const live = new Map<Id, ThreadDetail>()
 const stopped = new Set<Id>()
 
-export const DEFAULT_MODEL = 'claude-opus'
+const model = (provider: string, id: string, label: string, description: string, rest: Partial<ModelOption> = {}): Omit<ModelOption, 'available'> => ({ id, provider, label, description, isDefault: false, efforts: [], defaultEffort: null, fastMode: false, more: false, ...rest })
+const MODELS = [
+  model('claude', 'claude-opus', 'Claude Opus', 'Best for writing and bigger changes', { isDefault: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', fastMode: true }),
+  model('claude', 'claude-sonnet', 'Claude Sonnet', 'Faster, for small edits', { efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' }),
+  model('claude', 'claude-haiku', 'Claude Haiku', 'Quickest answers'),
+  model('claude', 'claude-opus-previous', 'Claude Opus (previous)', 'The version before this one', { more: true }),
+  model('codex', 'codex-default', 'Codex', 'Recommended by the provider', { isDefault: false, efforts: ['minimal', 'low', 'medium', 'high'], defaultEffort: 'medium', fastMode: true }),
+  model('codex', 'codex-mini', 'Codex Mini', 'Uses less of the plan', { efforts: ['low', 'medium'], defaultEffort: 'medium' }),
+]
+/** A conversation can name a model that no longer exists. Like the server, the default takes over. */
+const modelFor = (id: string) => MODELS.find((m) => m.id === id) ?? MODELS[0]!
+
+/** The stored connections with what the review switch does to the first one. */
+export function connections(db: Db): AiConnection[] {
+  const { plan } = getDev()
+  return db.connections.map((c, i) => (i === 0 && c.status === 'connected' && (plan === 'limited' || plan === 'expired') ? { ...c, status: plan, resetsAt: plan === 'limited' ? nextReset(5) : null } : c))
+}
+export const models = (db: Db, userId: Id): ModelOption[] => {
+  const allowed = db.workspace.membersCanUseAi || db.users.some((u) => u.id === userId && u.role === 'owner')
+  const all = connections(db)
+  return MODELS.map((m) => ({ ...m, available: allowed && all.some((c) => c.provider === m.provider && c.status === 'connected') }))
+}
+/** What a first build uses: the default or, when that can't run, any model that can. */
+export const buildModel = (db: Db, userId: Id): string => {
+  const usable = models(db, userId).filter((m) => m.available)
+  return (usable.find((m) => m.isDefault) ?? usable[0] ?? modelFor('')).id
+}
+
+const HOUR = 3_600_000
+const nextReset = (hours: number) => new Date((Math.floor(Date.now() / (hours * HOUR)) + 1) * hours * HOUR).toISOString()
+export function limits(db: Db): AiLimits[] {
+  const { plan } = getDev()
+  return connections(db)
+    .filter((c) => c.status === 'connected' || c.status === 'limited')
+    .map(({ provider }, i) => {
+      const runs = db.runs.filter((r) => modelFor(r.modelId).provider === provider).length
+      const used = i > 0 ? 12 : plan === 'limited' ? 100 : plan === 'low' ? 92 : 54
+      return {
+        provider,
+        windows: [
+          { id: 'short', label: '5 hours', usedPercent: Math.min(100, used + runs), resetsAt: nextReset(5), planWide: true },
+          { id: 'week', label: 'Week', usedPercent: Math.min(99, 31 + runs), resetsAt: provider === 'claude' ? nextReset(168) : null, planWide: true },
+        ],
+        checkedAt: plan === 'unread' ? new Date(Date.now() - HOUR).toISOString() : nowIso(),
+        problem: plan === 'unread' ? 'failed' : null,
+      }
+    })
+}
 export const liveThread = (threadId: Id) => live.get(threadId) ?? null
 
 export function watchThread(threadId: Id, listener: Watcher): () => void {
@@ -74,9 +126,9 @@ export function assertAiAvailable(db: Db, userId: Id, modelId: string): void {
   const user = db.users.find((u) => u.id === userId)
   if (user?.role !== 'owner' && !db.workspace.membersCanUseAi)
     throw new ApiError('ai_unavailable', 'The owner has turned off AI for members.')
-  const provider = modelId.startsWith('codex') ? 'codex' : 'claude'
-  const name = provider === 'codex' ? 'Codex' : 'Claude'
-  const connection = db.connections.find((c) => c.provider === provider)
+  const { provider } = modelFor(modelId)
+  const connection = connections(db).find((c) => c.provider === provider)
+  const name = connection?.name ?? provider
   if (connection?.status === 'expired') throw new ApiError('ai_unavailable', `The ${name} sign-in has expired. You can use ${name} again once it is reconnected.`)
   if (connection?.status === 'limited') throw new ApiError('ai_limit', `The ${name} plan limit is reached. You can use ${name} again when the limit resets.`)
   if (connection?.status !== 'connected') throw new ApiError('ai_unavailable', `${name} isn’t connected. The owner can connect it in Settings.`)
@@ -88,15 +140,19 @@ export function addUserMessage(db: Db, threadId: Id, userId: Id, text: string, r
   if (thread) thread.updatedAt = nowIso()
 }
 
-export function queueRun(db: Db, threadId: Id, userId: Id, modelId: string, kind: Run['kind']): RunRow {
+export function queueRun(db: Db, threadId: Id, userId: Id, choice: ModelChoice, kind: Run['kind']): RunRow {
   const existing = db.runs.find((r) => r.threadId === threadId && ACTIVE.has(r.status))
   if (existing) throw new ApiError('conflict', 'Wait for the current reply, or stop it first.')
+  const { id: modelId, efforts, defaultEffort, fastMode } = modelFor(choice.modelId)
   const run: RunRow = {
     id: uid('run'),
     threadId,
     kind,
     status: 'queued',
     modelId,
+    effort: choice.effort && efforts.includes(choice.effort) ? choice.effort : defaultEffort,
+    fast: fastMode && choice.fast === true,
+    usage: null,
     startedBy: userId,
     startedAt: nowIso(),
     finishedAt: null,
@@ -106,6 +162,15 @@ export function queueRun(db: Db, threadId: Id, userId: Id, modelId: string, kind
   }
   db.runs.push(run)
   return run
+}
+
+/** Stands in for what a provider would report. One of them doesn't say how much fits in a conversation. */
+function usageOf(db: Db, run: Run, parts: MessagePart[]): RunUsage | null {
+  if (parts.length === 0) return null
+  const size = (list: MessagePart[]) => Math.ceil(JSON.stringify(list).length / 4)
+  const earlier = db.messages.filter((m) => m.threadId === run.threadId && m.runId !== run.id).reduce((sum, m) => sum + size(m.parts), 14_000)
+  const outputTokens = size(parts)
+  return { inputTokens: earlier, cachedTokens: Math.round(earlier * 0.8), outputTokens, context: { used: earlier + outputTokens, max: modelFor(run.modelId).provider === 'claude' ? 200_000 : null } }
 }
 
 class Stopped extends Error {}
@@ -238,7 +303,7 @@ class Turn {
       ...this.message,
       parts: this.message.parts.map((p) => (p.type === 'tool' && p.status === 'running' ? { ...p, status: 'error', detail: 'Stopped' } : p)),
     }
-    await this.save(undefined, ...events).catch(() => undefined)
+    await this.save((db) => void (this.run = { ...this.run, usage: usageOf(db, this.run, this.message.parts) }), ...events).catch(() => undefined)
     live.delete(this.run.threadId)
   }
 }
@@ -421,7 +486,7 @@ export async function decide(confirmationId: Id, approve: boolean, userId: Id): 
     found.decidedBy = userId
     const old = db.runs.find((r) => r.id === message.runId)
     if (old) Object.assign(old, { status: 'done', finishedAt: nowIso() })
-    return { run: queueRun(db, message.threadId, userId, old?.modelId ?? DEFAULT_MODEL, 'chat'), part: found }
+    return { run: queueRun(db, message.threadId, userId, { modelId: old?.modelId ?? '', ...(old?.effort && { effort: old.effort }), fast: old?.fast ?? false }, 'chat'), part: found }
   })
   emit({ topic: 'threads', id: run.threadId })
   perform(run, async (turn) => {

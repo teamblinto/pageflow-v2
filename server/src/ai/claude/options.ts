@@ -1,5 +1,5 @@
 import { createSdkMcpServer, type Options } from '@anthropic-ai/claude-agent-sdk'
-import type { TurnInput } from '../contract'
+import type { KnownModel, TurnInput } from '../contract'
 
 /** The name of our tools' server, as the model sees it. */
 export const SERVER = 'pageflow'
@@ -7,8 +7,13 @@ const toolName = (name: string) => `mcp__${SERVER}__${name}`
 /** Everything a turn may offer the model. */
 export const expectedTools = (input: Pick<TurnInput, 'tools' | 'webSearch'>) => [...input.tools.map((t) => toolName(t.name)), ...(input.webSearch ? ['WebSearch'] : [])]
 
-/** Every label of the UI and what the CLI calls it. The aliases follow Anthropic's current models. */
-const MODELS: Record<string, string> = { 'claude-opus': 'opus', 'claude-sonnet': 'sonnet' }
+/** Offered until the account has said what it has. The CLI's short names follow Anthropic's current models. */
+const ALIASES: Record<string, string> = { 'claude-opus': 'opus', 'claude-sonnet': 'sonnet' }
+const unknown = { provider: 'claude', efforts: [], defaultEffort: null, fastMode: false, more: false }
+export const FALLBACK: KnownModel[] = [
+  { ...unknown, id: 'claude-opus', isDefault: true, label: 'Claude Opus', description: 'Best for writing and bigger changes' },
+  { ...unknown, id: 'claude-sonnet', isDefault: false, label: 'Claude Sonnet', description: 'Faster, for small edits' },
+]
 
 /** For all `claude` processes. */
 export const CLAUDE_ENV = {
@@ -37,7 +42,10 @@ export function turnOptions(input: Omit<TurnInput, 'prompt' | 'onEvent'>, o: { c
     pathToClaudeCodeExecutable: o.claudePath,
     env: o.env,
     cwd: input.cwd,
-    model: MODELS[input.model] ?? input.model,
+    model: ALIASES[input.model] ?? input.model,
+    // The levels are the CLI's own, see `claudeModels`.
+    ...(input.effort ? { effort: input.effort as NonNullable<Options['effort']> } : {}),
+    ...(input.fast ? { settings: { fastMode: true } } : {}),
     maxTurns: input.maxTurns,
     systemPrompt: input.system,
     tools: input.webSearch ? ['WebSearch'] : [],

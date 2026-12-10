@@ -8,7 +8,7 @@ let state: ConnectionState
 const who = { account: 'owner@example.com', plan: 'Claude Max' }
 beforeEach(() => {
   t = setup()
-  state = new ConnectionState('claude', t)
+  state = new ConnectionState('claude', t, 'Claude')
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -23,13 +23,13 @@ test('a limit ends when the plan resets, also after a restart', () => {
   state.connect(who)
   const resetsAt = isoIn(60_000)
   expect(state.limit(resetsAt)).toMatchObject({ status: 'limited', resetsAt })
-  expect(new ConnectionState('claude', t).get()).toMatchObject({ status: 'limited', resetsAt })
+  expect(new ConnectionState('claude', t, 'Claude').get()).toMatchObject({ status: 'limited', resetsAt })
   // The CLI only knows that there is a login.
   expect(state.observe(who)).toMatchObject({ status: 'limited' })
   changes.length = 0
   vi.advanceTimersByTime(62_000)
   expect(changes).toEqual(['ai'])
-  expect(new ConnectionState('claude', t).get()).toMatchObject({ status: 'connected', resetsAt: null, ...who })
+  expect(new ConnectionState('claude', t, 'Claude').get()).toMatchObject({ status: 'connected', resetsAt: null, ...who })
 })
 test('without a reset time it is tried again after a while', () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })

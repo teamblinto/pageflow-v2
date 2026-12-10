@@ -1,5 +1,6 @@
 import type {
   AiConnection,
+  FigmaConnection,
   Answers,
   FormSchema,
   FormStatus,
@@ -112,6 +113,8 @@ export interface Db {
   resets: { token: string; email: string; expiresAt: string }[]
   workspace: Workspace
   connections: AiConnection[]
+  /** By member. Missing until someone connects. */
+  figma?: Record<Id, FigmaConnection>
   reauthUntil: number
   forms: FormRow[]
   formVersions: FormVersion[]
@@ -128,4 +131,4 @@ export interface Db {
 }
 
 /** Bump to discard stored mock data after a shape change. */
-export const SCHEMA = 4
+export const SCHEMA = 5

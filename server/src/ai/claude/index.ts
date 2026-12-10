@@ -1,13 +1,17 @@
 import { mkdirSync } from 'node:fs'
 import { readdir, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { AiConnection } from '@pageflow/shared'
 import type { EgressProxy } from '../../egress'
 import type { Core } from '../../services'
 import { runsDir, type CliProvider } from '../cleanup'
+import { Catalog, MAX_AGE_MS, MIN_AGE_MS } from '../catalog'
 import { ConnectionState } from '../connection'
 import type { ProviderTurn, TurnInput } from '../contract'
+import { askClaude } from './account'
 import { ClaudeAuth } from './auth'
 import { bundledClaude } from './cli'
+import { FALLBACK } from './options'
 import { startClaudeTurn } from './turn'
 
 const HOSTS = ['anthropic.com', 'claude.ai', 'claude.com']
@@ -20,10 +24,10 @@ export function createClaude(s: Core, proxy: EgressProxy): CliProvider {
   const { config, log } = s
   const { claudeConfigDir: configDir } = config.ai
   const path = config.ai.claudePath ?? bundledClaude() ?? 'claude'
-  const state = new ConnectionState('claude', s)
+  const state = new ConnectionState('claude', s, 'Claude')
   mkdirSync(configDir, { recursive: true, mode: 0o700 })
 
-  const turn = (input: TurnInput): ProviderTurn => startClaudeTurn(input, { claudePath: path, env: () => auth.env(), log })
+  const turn = (input: TurnInput): ProviderTurn => startClaudeTurn(input, { claudePath: path, env: () => auth.env(), log, onLimits: (windows) => catalog.observe(windows) })
   const auth: ClaudeAuth = new ClaudeAuth({
     path,
     configDir,
@@ -32,42 +36,53 @@ export function createClaude(s: Core, proxy: EgressProxy): CliProvider {
     state,
     log,
     async tryOut(cwd) {
-      const test = turn({ prompt: 'Reply with OK.', system: 'Reply with OK.', tools: [], webSearch: false, model: 'claude-sonnet', maxTurns: 1, cwd, resumeSessionId: null, onEvent: () => undefined })
+      const test = turn({ prompt: 'Reply with OK.', system: 'Reply with OK.', tools: [], webSearch: false, model: 'claude-sonnet', effort: null, fast: false, maxTurns: 1, cwd, resumeSessionId: null, onEvent: () => undefined })
       const timer = setTimeout(() => test.kill(), TRY_MS)
       const outcome = await test.done
       clearTimeout(timer)
       // A token whose plan is used up for now is still a good token.
-      return outcome.status === 'done' || (outcome.status === 'failed' && outcome.error.code === 'limit') ? null : outcome.status === 'failed' ? outcome.error.message : 'no answer'
+      return outcome.status === 'done' || (outcome.status === 'failed' && (outcome.error.code === 'limit' || outcome.error.code === 'model_limit')) ? null : outcome.status === 'failed' ? outcome.error.message : 'no answer'
     },
   })
+  const stopping = new AbortController()
+  const catalog: Catalog = new Catalog('claude', s, {
+    connection: () => state.get(),
+    ask: async () => askClaude({ claudePath: path, env: await auth.env(), cwd: join(config.homeDir, 'claude-work'), signal: stopping.signal }),
+    fallback: FALLBACK,
+  })
+  const discovered = (connection: AiConnection) => {
+    void catalog.discover(0)
+    return connection
+  }
 
   return {
     id: 'claude',
     name: 'Claude',
-    models: () => [
-      { id: 'claude-opus', provider: 'claude', isDefault: true, label: 'Claude Opus', description: 'Best for writing and bigger changes' },
-      { id: 'claude-sonnet', provider: 'claude', isDefault: false, label: 'Claude Sonnet', description: 'Faster, for small edits' },
-    ],
+    models: () => catalog.models(),
+    limits: () => catalog.limits(),
+    discover: (maxAgeMs) => catalog.discover(maxAgeMs),
     connection: () => state.get(),
-    refresh: async () => state.observe(await auth.login()),
+    refresh: async () => discovered(state.observe(await auth.login())),
     startTurn(input) {
       const started = turn(input)
       const done = started.done.then((outcome) => {
         if (outcome.status === 'failed') {
-          if (outcome.error.code === 'limit') state.limit(outcome.error.resetsAt ?? null)
+          if (outcome.error.code === 'limit') state.limit(outcome.error.resetsAt ?? catalog.fullUntil())
           if (outcome.error.code === 'signed_out' || outcome.error.code === 'wrong_billing') state.expire()
         }
+        void catalog.discover(outcome.status === 'failed' ? MIN_AGE_MS : MAX_AGE_MS)
         return outcome
       })
       return { ...started, done }
     },
     signOut: () => auth.signOut(),
     deleteSessions: ({ threadIds }) => deleteClaudeSessions(configDir, runsDir(config.homeDir), threadIds),
-    claude: { start: () => auth.start(), complete: (code) => auth.complete(code), saveToken: (token) => auth.saveToken(token) },
-    stop: () => {
+    claude: { start: () => auth.start(), complete: async (code) => discovered(await auth.complete(code)), saveToken: async (token) => discovered(await auth.saveToken(token)) },
+    stop: async () => {
       auth.cancel()
       state.stop()
-      return Promise.resolve()
+      stopping.abort()
+      await catalog.idle()
     },
   }
 }

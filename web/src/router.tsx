@@ -108,6 +108,17 @@ const chatThread = createRoute({ getParentRoute: () => shell, path: '/chat/$thre
 const settings = createRoute({ getParentRoute: () => shell, path: '/settings', component: screen(() => import('./features/settings/SettingsLayout')) })
 const settingsIndex = createRoute({ getParentRoute: () => settings, path: '/', beforeLoad: () => { throw redirect({ to: '/settings/profile', replace: true }) } })
 const profile = createRoute({ getParentRoute: () => settings, path: '/profile', component: screen(() => import('./features/settings/ProfilePage')) })
+const Connections = screen(() => import('./features/settings/ConnectionsPage'))
+const connections = createRoute({
+  getParentRoute: () => settings,
+  path: '/connections',
+  /** How coming back from Figma went. */
+  validateSearch: (s: Record<string, unknown>): { figma?: string } => {
+    const figma = text(s['figma'])
+    return figma ? { figma } : {}
+  },
+  component: () => <Connections outcome={connections.useSearch().figma ?? null} />,
+})
 const members = createRoute({ getParentRoute: () => settings, path: '/members', component: screen(() => import('./features/settings/MembersPage')) })
 const ai = createRoute({ getParentRoute: () => settings, path: '/ai', component: screen(() => import('./features/settings/AiPage')) })
 const workspace = createRoute({ getParentRoute: () => settings, path: '/workspace', component: screen(() => import('./features/settings/WorkspacePage')) })
@@ -124,7 +135,7 @@ export const router = createRouter({
       setup,
       builder,
       templateEditor,
-      shell.addChildren([home, forms, formEditor, responses, response, templates, template, chat, chatThread, settings.addChildren([settingsIndex, profile, members, ai, workspace])]),
+      shell.addChildren([home, forms, formEditor, responses, response, templates, template, chat, chatThread, settings.addChildren([settingsIndex, profile, connections, members, ai, workspace])]),
     ]),
   ]),
   // Only what a route has checked reaches its screen. Otherwise a value that `validateSearch` drops comes back unchecked.

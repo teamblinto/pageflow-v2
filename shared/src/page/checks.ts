@@ -4,10 +4,11 @@ import { isHiddenSlot, isImage, isLink, isList, validateContent } from './conten
 const same = (a: SlotValue | undefined, b: SlotValue | undefined) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * Buttons and headings such as "How it works" may legitimately equal the sample. The page's
- * own title and its main headline can't: they say what this one page is about.
+ * own title and its main headline can't: they say what this one page is about. That headline
+ * is in the first section that is always there, which an announcement bar above it isn't.
  */
 const mayMatchSample = (manifest: SlotManifest, def: SlotDef) =>
-  def.type === 'image' || /\.label$/.test(def.key) || (/\.title$/.test(def.key) && def.section !== null && def.section !== manifest.sections[0]?.key)
+  def.type === 'image' || /\.label$/.test(def.key) || (/\.title$/.test(def.key) && def.section !== null && def.section !== (manifest.sections.find((s) => !s.optional) ?? manifest.sections[0])?.key)
 
 /** Everything about a page that can be checked without a browser. */
 export function checkPage(manifest: SlotManifest, sample: PageContent, content: PageContent): PageCheck[] {

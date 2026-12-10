@@ -9,6 +9,7 @@ import { Bus } from './bus'
 import type { Config } from './config'
 import type { Db } from './db'
 import { createMailer } from './email'
+import { createFigma, type Figma } from './figma'
 import { createForms } from './forms'
 import type { Actor, RequestContext } from './http/context'
 import { RateLimiter } from './http/security'
@@ -91,7 +92,7 @@ export interface Media {
 
 export interface Templates extends Api<'templates'>, Library {
   findVersion: (versionId: Id) => TemplateVersion | null
-  /** Adds the templates that ship with the app. Does nothing for ones that were added before. */
+  /** Adds the templates that ship with the app and retires those that no longer do. Does nothing for ones that were added before. */
   addSamples: (ownerId: Id) => number
 }
 
@@ -170,6 +171,7 @@ export interface Services extends Core {
   members: Api<'members'>
   workspace: Api<'workspace'>
   mailer: Mailer
+  figma: Figma
   forms: Api<'forms'> & Library
   publicForms: Api<'publicForms'>
   media: Media
@@ -214,6 +216,7 @@ export function createServices(core: Core, replace: Partial<Services> = {}): Ser
     s,
     { mailer: createMailer(s), renderer: createRenderer(s), media: createMedia(s) },
     { auth: createAuth(s), ...createMembers(s) },
+    { figma: createFigma(s) },
     createForms(s),
     { templates: createTemplates(s), projects: createProjects(s), ...createLibrary(s) },
     { previews: createPreview(s), publishing: createPublishing(s) },

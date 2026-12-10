@@ -5,21 +5,26 @@ import { useProject } from '@/api/queries'
 import { renderApp, settle, signIn } from '@/test/ui'
 import { BriefStep } from './BriefStep'
 import { ReviewStep } from './ReviewStep'
+import { TemplateStep } from './TemplateStep'
 import { useSetupDraft } from './useSetupDraft'
 
 vi.mock('@tanstack/react-router', () => ({ useBlocker: () => undefined, createLink: () => () => null, Link: () => null }))
 
+// It draws whole pages in frames, which jsdom can't.
+vi.mock('@/ui/PagePreview', () => ({ PageThumbnail: () => null, PagePreview: () => null }))
+
 const ID = 'prj_wren'
-function Step({ step }: { step: 'brief' | 'review' }) {
+type Shown = 'brief' | 'template' | 'review'
+function Step({ step }: { step: Shown }) {
   const project = useProject(ID).data
   return project ? <Open {...{ project, step }} /> : null
 }
-function Open({ project, step }: { project: NonNullable<ReturnType<typeof useProject>['data']>; step: 'brief' | 'review' }) {
+function Open({ project, step }: { project: NonNullable<ReturnType<typeof useProject>['data']>; step: Shown }) {
   const draft = useSetupDraft(project)
   return (
     <>
       <p>{draft.status}</p>
-      {step === 'brief' ? <BriefStep draft={draft} error={null} /> : <ReviewStep project={project} draft={draft} error={null} onChangeTemplate={() => undefined} />}
+      {step === 'brief' ? <BriefStep draft={draft} error={null} /> : step === 'template' ? <TemplateStep project={project} draft={draft} error={null} /> : <ReviewStep project={project} draft={draft} error={null} onChangeTemplate={() => undefined} />}
     </>
   )
 }
@@ -54,6 +59,23 @@ it('saves the project name while it is typed, and never an empty one', async () 
   expect(name.value).toBe('Wren Coffee')
   await saved()
   expect((await api.projects.get(ID)).name).toBe('Wren Coffee')
+})
+
+it('chooses the template when there is only one', async () => {
+  const [only] = await api.templates.list()
+  renderApp(<Step step="template" />)
+  await vi.waitFor(async () => expect((await api.projects.get(ID)).templateVersion?.id).toBe(only!.latest!.id))
+  await vi.waitFor(() => expect(screen.getByRole<HTMLInputElement>('radio').checked).toBe(true))
+})
+
+it('leaves the choice open when there are more', async () => {
+  const copy = await api.templates.duplicate('tpl_leadgen')
+  await api.templates.publishVersion(copy.id, '')
+  renderApp(<Step step="template" />)
+  const radios = await screen.findAllByRole<HTMLInputElement>('radio')
+  await settle(() => undefined)
+  expect(radios.map((r) => r.checked)).toEqual([false, false])
+  expect((await api.projects.get(ID)).templateVersion).toBeNull()
 })
 
 it('drops an unedited response with its form', async () => {

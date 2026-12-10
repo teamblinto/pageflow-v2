@@ -2,6 +2,7 @@ import { ApiError } from '@pageflow/shared'
 import { assertOwner, type Actor } from '../http/context'
 import { invalid } from '../http/errors'
 import type { Api, Core } from '../services'
+import { MAX_AGE_MS, MIN_AGE_MS } from './catalog'
 import type { AiProvider } from './contract'
 import { SAVED, type Providers } from './providers'
 import type { RunQueue } from './queue'
@@ -27,9 +28,21 @@ export function createAiService(s: Core, { store, queue, providers }: { store: A
     return { provider, methods: methods as NonNullable<AiProvider[K]> }
   }
 
+  const discover = (maxAgeMs: number) => Promise.all(providers.all.map((p) => p.discover(maxAgeMs)))
+
   return {
     connections: () => providers.all.map((p) => p.connection()),
-    models: (actor) => providers.models(actor),
+    models: async (actor, refresh = false) => {
+      if (refresh && providers.allowed(actor)) await discover(MIN_AGE_MS)
+      return providers.models(actor)
+    },
+    limits: async (actor, refresh = false) => {
+      if (!providers.allowed(actor)) return []
+      // What is known is shown at once. Something newer is announced.
+      if (refresh) await discover(MIN_AGE_MS)
+      else void discover(MAX_AGE_MS)
+      return providers.all.filter((p) => p.connection().status !== 'disconnected').map((p) => p.limits())
+    },
     usage: (actor) => {
       assertOwner(actor)
       return store.usage()

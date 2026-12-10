@@ -1,11 +1,9 @@
-import { MAX, type ModelOption } from '@pageflow/shared'
-import { ArrowUp, ChevronDown, Square } from 'lucide-react'
+import { MAX } from '@pageflow/shared'
+import { ArrowUp, Square } from 'lucide-react'
 import { useId, type ChangeEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
-import { useModels } from '@/api/queries'
 import { cx } from '@/lib/cx'
 import { isSubmitKey } from '@/lib/keys'
-import { Button, IconButton } from '@/ui/Button'
-import { Menu } from '@/ui/Popover'
+import { IconButton } from '@/ui/Button'
 import css from './chat.module.css'
 
 interface ComposerProps {
@@ -83,27 +81,5 @@ export function Composer({ value, onChange, onSubmit, label, placeholder, sendLa
         )}
       </div>
     </form>
-  )
-}
-
-/** The chosen model if it can run, otherwise the default, otherwise any that can. */
-export const usableModel = (models: ModelOption[] | undefined, id: string) =>
-  models?.find((m) => m.id === id && m.available) ?? models?.find((m) => m.isDefault && m.available) ?? models?.find((m) => m.available)
-
-export function ModelMenu({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const models = useModels().data
-  const current = usableModel(models, value)
-  if (!models) return null
-  return (
-    <Menu
-      label="Model"
-      align="start"
-      trigger={(props) => (
-        <Button {...props} size="sm" variant="ghost">
-          <span className="sr-only">Model: </span>{current?.label ?? 'AI unavailable'}<ChevronDown size={14} aria-hidden />
-        </Button>
-      )}
-      items={models.map((m) => ({ label: m.label, hint: m.available ? m.description : 'Not connected', disabled: !m.available, selected: m.id === current?.id, onSelect: () => onChange(m.id) }))}
-    />
   )
 }

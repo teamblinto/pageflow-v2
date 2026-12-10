@@ -148,8 +148,8 @@ describe('demo', () => {
       expect(await s.forms.list(owner)).toMatchObject([{ status: 'open', responseCount: 3 }])
       const projects = await s.projects.list(owner)
       expect(projects.map((p) => [p.name, p.status, p.templateName, p.clientName]).sort()).toEqual([
-        ['Fernhill Physio', 'ready', 'Practice', 'Fernhill Physio'],
-        ['Tallybird', 'ready', 'Launch', 'Tallybird'],
+        ['Fernhill Physio', 'ready', 'Lead generation', 'Fernhill Physio'],
+        ['Tallybird', 'ready', 'Lead generation', 'Tallybird'],
       ])
       for (const { id } of projects) {
         const project = await s.projects.get(owner, id)

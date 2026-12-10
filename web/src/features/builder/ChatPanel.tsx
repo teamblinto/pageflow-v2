@@ -2,10 +2,14 @@ import type { ApiError, ProjectDetail, ProjectRevision, RevisionPart, ThreadDeta
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '@/api'
-import { keys, useAction, useModels } from '@/api/queries'
+import { keys, useAction } from '@/api/queries'
+import { AiNotice, type AiProblem } from '@/chat/aiProblem'
 import { ChatLog } from '@/chat/ChatLog'
-import { AiNotice, useRunProblem, type AiProblem } from '@/chat/aiProblem'
-import { Composer, ModelMenu, usableModel } from '@/chat/Composer'
+import { Composer } from '@/chat/Composer'
+import { ContinueButton } from '@/chat/ContinueButton'
+import { ModelPicker } from '@/chat/ModelPicker'
+import { Usage } from '@/chat/Usage'
+import type { Choice } from '@/chat/useModelChoice'
 import { plural } from '@/lib/format'
 import { Button } from '@/ui/Button'
 import { Loaded, Notice, Skeleton } from '@/ui/Feedback'
@@ -15,29 +19,26 @@ import { beforeRequest } from './history'
 interface ChatPanelProps {
   project: ProjectDetail
   thread: UseQueryResult<ThreadDetail, ApiError>
+  choice: Choice
   revisions: ProjectRevision[]
   block: AiProblem | null
   /** The run is still going. */
   busy: boolean
   sending: boolean
   viewing: number | null
-  onSend: (text: string, modelId: string) => Promise<boolean>
+  onSend: (text: string) => Promise<boolean>
   onView: (rev: number) => void
   onUndo: (toRev: number) => void
   undoing: boolean
 }
-export function ChatPanel({ project, thread, revisions, block, busy, sending, viewing, onSend, onView, onUndo, undoing }: ChatPanelProps) {
+export function ChatPanel({ project, thread, choice, revisions, block, busy, sending, viewing, onSend, onView, onUndo, undoing }: ChatPanelProps) {
   const [text, setText] = useState('')
-  const [modelId, setModelId] = useState('')
-  const models = useModels().data
-  const model = usableModel(models, modelId)?.id ?? modelId
   const client = useQueryClient()
   const stop = useAction(api.threads.stop, { onSuccess: () => void client.invalidateQueries({ queryKey: keys.project(project.id) }) })
-  const resume = useAction(api.threads.continueRun)
   const run = thread.data?.activeRun
 
   const send = async (message: string) => {
-    if (await onSend(message, model)) setText((now) => (now === message ? '' : now))
+    if (await onSend(message)) setText((now) => (now === message ? '' : now))
   }
   const revision = (part: RevisionPart) => {
     const current = part.rev === project.rev
@@ -55,8 +56,7 @@ export function ChatPanel({ project, thread, revisions, block, busy, sending, vi
   const ideas = suggestions(project)
   const last = thread.data?.lastRun
   // A stopped change is finished with. A stopped first build leaves a page half written.
-  const cantContinue = useRunProblem(last) !== null
-  const halfBuilt = !busy && !cantContinue && last?.kind === 'build' && last.status === 'stopped' && (project.status !== 'ready' || !project.content) ? last : null
+  const halfBuilt = !busy && !block && last?.kind === 'build' && last.status === 'stopped' && (project.status !== 'ready' || !project.content) ? last : null
   return (
     <>
       <h2 className="sr-only">Chat</h2>
@@ -67,14 +67,14 @@ export function ChatPanel({ project, thread, revisions, block, busy, sending, vi
               <p>Describe a change in your own words. Pageflow edits the content and keeps the template as it is.</p>
             </div>
           ) : (
-            <ChatLog thread={data} renderRevision={revision} className={css.chatLog} />
+            <ChatLog thread={data} choice={choice} renderRevision={revision} className={css.chatLog} />
           )
         }
       </Loaded>
       <div className={css.composerArea}>
         {block && <AiNotice problem={block}>You can still edit everything under Content.</AiNotice>}
         {halfBuilt && (
-          <Notice action={<Button size="sm" loading={resume.isPending} onClick={() => resume.mutate(halfBuilt.id)}>Continue</Button>}>The page was stopped before it was finished.</Notice>
+          <Notice action={<ContinueButton run={halfBuilt} choice={choice} />}>The page was stopped before it was finished.</Notice>
         )}
         {!block && !busy && !sending && short && text === '' && project.status === 'ready' && ideas.length > 0 && (
           <ul className={css.ideas} aria-label="Suggestions">
@@ -95,7 +95,8 @@ export function ChatPanel({ project, thread, revisions, block, busy, sending, vi
           onStop={run ? () => stop.mutate(run.id) : undefined}
           disabled={block !== null || !thread.data}
         >
-          <ModelMenu value={modelId} onChange={setModelId} />
+          <ModelPicker choice={choice} />
+          <Usage thread={thread.data} provider={choice.model?.provider} />
         </Composer>
       </div>
     </>

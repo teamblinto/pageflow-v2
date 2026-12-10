@@ -13,7 +13,6 @@ interface SeedProject {
   name: string
   client: string
   formId: string
-  template: string
   ago: number
   by: string
   slug?: string
@@ -30,26 +29,21 @@ export function createSeed(now = Date.now()): Db {
   const kept = { deletedAt: null, deletedBy: null }
 
   const templateVersions: TemplateVersion[] = []
-  const templates: TemplateRow[] = sampleTemplates.map((sample, i) => {
+  const templates: TemplateRow[] = sampleTemplates.map((sample) => {
     const { manifest, sample: content } = readTemplate(sample.files['index.html'])
-    const createdAt = at((40 - i * 6) * DAY)
-    const createdBy = i % 2 ? 'u_theo' : 'u_maya'
+    const createdAt = at(40 * DAY)
     const id = `tpl_${sample.slug}`
-    const base = { templateId: id, files: sample.files, manifest, sample: content, createdBy, projectId: null }
-    if (i === 0) {
-      // The first template has history: version 1 had no questions section.
-      const html = sample.files['index.html'].replace(/\s*<section class="faq[\s\S]*?<\/section>/, '')
-      const old = readTemplate(html)
-      templateVersions.push(
-        { ...base, id: `tv_${sample.slug}_2`, number: 2, notes: 'Added an optional questions section.', createdAt: at(12 * DAY) },
-        { ...base, id: `tv_${sample.slug}_1`, number: 1, notes: 'First version.', files: { ...sample.files, 'index.html': html }, manifest: old.manifest, sample: old.sample, createdAt },
-      )
-    } else {
-      templateVersions.push({ ...base, id: `tv_${sample.slug}_1`, number: 1, notes: 'First version.', createdAt })
-    }
-    return { id, name: sample.name, description: sample.description, category: sample.category, draft: null, draftRev: 0, updatedAt: i === 0 ? at(12 * DAY) : createdAt, createdBy, ...kept }
+    const base = { templateId: id, files: sample.files, manifest, sample: content, createdBy: 'u_maya', projectId: null }
+    // It has some history: version 1 had no questions section.
+    const html = sample.files['index.html'].replace(/\s*<section class="faq[\s\S]*?<\/section>/, '')
+    const old = readTemplate(html)
+    templateVersions.push(
+      { ...base, id: `tv_${sample.slug}_2`, number: 2, notes: 'Added an optional questions section.', createdAt: at(12 * DAY) },
+      { ...base, id: `tv_${sample.slug}_1`, number: 1, notes: 'First version.', files: { ...sample.files, 'index.html': html }, manifest: old.manifest, sample: old.sample, createdAt },
+    )
+    return { id, name: sample.name, description: sample.description, category: sample.category, draft: null, draftRev: 0, updatedAt: at(12 * DAY), createdBy: 'u_maya', ...kept }
   })
-  const versionOf = (slug: string) => (templateVersions.find((v) => v.templateId === `tpl_${slug}`) ?? templateVersions[0]) as TemplateVersion
+  const tv = templateVersions[0]!
 
   const formVersions: Db['formVersions'] = []
   const forms: FormRow[] = []
@@ -93,8 +87,8 @@ export function createSeed(now = Date.now()): Db {
     resets: [{ token: 'reset-maya', email: 'maya@fieldnote.example', expiresAt: ahead(365 * DAY) }],
     workspace: { name: 'Fieldnote Studio', defaultPrompt: DEFAULT_PROMPT, membersCanUseAi: true, shareLinkDays: 7, pageHosts: PAGE_HOSTS },
     connections: [
-      { provider: 'claude', status: 'connected', account: 'maya@fieldnote.example', plan: 'Claude Max', connectedAt: at(30 * DAY), resetsAt: null },
-      { provider: 'codex', status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null },
+      { provider: 'claude', name: 'Claude', status: 'connected', account: 'maya@fieldnote.example', plan: 'Claude Max', connectedAt: at(30 * DAY), resetsAt: null },
+      { provider: 'codex', name: 'Codex', status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null },
     ],
     reauthUntil: 0,
     forms,
@@ -112,7 +106,6 @@ export function createSeed(now = Date.now()): Db {
   }
 
   const addProject = (p: SeedProject) => {
-    const tv = versionOf(p.template)
     const schema = formVersions.find((v) => v.formId === p.formId)?.schema ?? briefForm
     const answers = answersToBrief(schema, submissions.find((s) => s.id === `sub_${p.client}`)?.answers ?? {})
     const built = composeAll(tv.manifest, tv.sample, answers)
@@ -185,7 +178,7 @@ export function createSeed(now = Date.now()): Db {
     if (refine)
       db.messages.push(
         message(3, 'user', [{ type: 'text', text: refine.ask }], p.ago + 60_000),
-        message(4, 'assistant', [{ type: 'text', text: refine.reply }, { type: 'revision', rev: 2, changed: ['Hero'] }], p.ago),
+        message(4, 'assistant', [{ type: 'text', text: refine.reply }, { type: 'revision', rev: 2, changed: ['Hero and lead form'] }], p.ago),
       )
     if (p.slug) {
       db.pageLinks.push({ projectId: p.id, slug: p.slug, oldSlugs: [], visibility: p.visibility ?? 'private', noindex: p.visibility !== 'public', shareLinks: [] })
@@ -205,7 +198,6 @@ export function createSeed(now = Date.now()): Db {
     name: 'Harbour & Oak',
     client: 'harbour',
     formId: 'form_brief',
-    template: 'studio',
     ago: 5 * HOUR,
     by: 'u_maya',
     slug: 'harbour-and-oak',
@@ -218,10 +210,10 @@ export function createSeed(now = Date.now()): Db {
       value: 'Kitchens built once',
     },
   })
-  addProject({ id: 'prj_ledgerly', name: 'Ledgerly launch page', client: 'ledgerly', formId: 'form_brief', template: 'launch', ago: 1.2 * DAY, by: 'u_theo', slug: 'ledgerly', visibility: 'public' })
-  addProject({ id: 'prj_northline', name: 'Northline Physio', client: 'northline', formId: 'form_brief', template: 'clinic', ago: 3 * DAY, by: 'u_maya', slug: 'northline-physio', visibility: 'public' })
-  addProject({ id: 'prj_plainday', name: 'Plain Day 2027', client: 'plainday', formId: 'form_event', template: 'launch', ago: 3.5 * DAY, by: 'u_priya' })
-  addProject({ id: 'prj_solene', name: 'Studio Solène', client: 'solene', formId: 'form_brief', template: 'clinic', ago: 4.4 * DAY, by: 'u_priya', variables: { '--brand': '#7a3b2e', '--corner': '24px' } })
+  addProject({ id: 'prj_ledgerly', name: 'Ledgerly launch page', client: 'ledgerly', formId: 'form_brief', ago: 1.2 * DAY, by: 'u_theo', slug: 'ledgerly', visibility: 'public' })
+  addProject({ id: 'prj_northline', name: 'Northline Physio', client: 'northline', formId: 'form_brief', ago: 3 * DAY, by: 'u_maya', slug: 'northline-physio', visibility: 'public' })
+  addProject({ id: 'prj_plainday', name: 'Plain Day 2027', client: 'plainday', formId: 'form_event', ago: 3.5 * DAY, by: 'u_priya' })
+  addProject({ id: 'prj_solene', name: 'Studio Solène', client: 'solene', formId: 'form_brief', ago: 4.4 * DAY, by: 'u_priya', variables: { '--brand': '#7a3b2e', '--corner': '16px' } })
 
   db.pageLinks
     .find((l) => l.projectId === 'prj_harbour')

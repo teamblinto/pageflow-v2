@@ -3,6 +3,7 @@ import { Page, TabNav } from '@/app/Page'
 
 const tabs = [
   { label: 'Profile', link: { to: '/settings/profile' } },
+  { label: 'Connections', link: { to: '/settings/connections' } },
   { label: 'Members', link: { to: '/settings/members' } },
   { label: 'AI', link: { to: '/settings/ai' } },
   { label: 'Workspace', link: { to: '/settings/workspace' } },

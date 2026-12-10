@@ -24,7 +24,6 @@ export interface Facts {
   about: string
   benefits: Pair[]
   steps: Pair[]
-  stats: Pair[]
   faq: Pair[]
   quote: string
   quoteAuthor: string
@@ -65,7 +64,6 @@ export function readFacts(answers: BriefAnswer[]): Facts {
     about: get(/about|story|background/i),
     benefits: pairs(get(/benefit|reasons|services|features/i)),
     steps: pairs(get(/how (does )?it work|steps|process|schedule/i)),
-    stats: pairs(get(/numbers|stats|proof/i)),
     faq: pairs(get(/questions.*ask|faq/i), /(?<=\?)\s+/),
     quote: get(/quote|testimonial/i).replace(/^["“]|["”]$/g, ''),
     quoteAuthor,
@@ -118,36 +116,46 @@ function valueFor(key: string, facts: Facts): string | null {
       return or(f.offer, firstSentence(f.what))
     case 'hero.text':
       return or(f.offer ? f.what : f.about, f.what)
-    case 'proof.title':
-      return when(f.stats.length, 'In numbers')
     case 'features.title':
       return when(f.benefits.length, f.name ? `Why people choose ${f.name}` : 'Why people choose us')
     case 'features.text':
       return or(f.audience && withStop(`Made for ${f.audience.replace(/^for\s+/i, '')}`), f.what)
-    case 'about.title':
-      return when(f.name, `About ${f.name}`)
-    case 'about.text':
-      return or(f.about, f.what)
     case 'steps.title':
       return when(f.steps.length, 'How it works')
     case 'testimonial.quote':
       return or(f.quote)
     case 'testimonial.author':
-      return or(f.quoteAuthor)
-    case 'testimonial.role':
-      return or(f.quoteRole, f.quoteAuthor && 'Customer')
+      return or([f.quoteAuthor, f.quoteRole].filter(Boolean).join(', '))
     case 'faq.title':
       return when(f.faq.length, 'Good to know')
     case 'cta.title':
       return when(f.name, `Talk to ${f.name}`)
     case 'cta.text':
       return or(f.phone && f.email && `Call ${f.phone} or write to ${f.email}.`, f.email && `Write to ${f.email}.`, f.offer && withStop(f.offer))
-    case 'contact.email':
-      return or(f.email)
-    case 'contact.phone':
-      return or(f.phone)
-    case 'contact.address':
-      return or(f.address)
+    case 'contact.text':
+      return or([f.phone, f.email, f.address].filter(Boolean).join(' · '))
+    case 'form.title':
+      return or(f.ctaLabel, 'Get in touch')
+    // True for every business, so the brief doesn't have to say it.
+    case 'form.text':
+      return 'Leave your details and we’ll get back to you.'
+    case 'form.note':
+    case 'cta.note':
+      return 'We only use your details to reply.'
+    case 'main.note':
+      return 'It takes a minute.'
+    case 'steps.text':
+      return 'This is what happens when you get in touch.'
+    case 'faq.text':
+      return 'Is your question missing? Ask us in the form.'
+    case 'footer.secure.label':
+      return 'Your information is secure'
+    case 'form.name.label':
+      return 'Full name'
+    case 'form.email.label':
+      return 'Email address'
+    case 'form.phone.label':
+      return 'Phone number'
     case 'footer.text':
       return when(f.name, [f.name, f.address].filter(Boolean).join(', '))
   }
@@ -158,22 +166,22 @@ function valueFor(key: string, facts: Facts): string | null {
 const LISTS: Record<string, (f: Facts) => Pair[]> = {
   'features.items': (f) => f.benefits,
   'steps.items': (f) => f.steps,
-  'proof.items': (f) => f.stats,
+  'points.items': (f) => f.benefits,
   'faq.items': (f) => f.faq,
 }
 
 function composeSlot(def: SlotDef, facts: Facts): SlotValue | null {
   if (def.type === 'text' || def.type === 'rich') {
     const value = valueFor(def.key, facts)
-    const text = value && clip(def.key === 'contact.email' ? value : sentenceCase(value), def.maxLength)
+    const text = value && clip(def.key === 'contact.text' ? value : sentenceCase(value), def.maxLength)
     // Formatted text is markup, so a client's own “<” or “&” has to stay text.
     return (def.type === 'rich' ? text?.replace(/&/g, '&amp;').replace(/</g, '&lt;') : text) || null
   }
   if (def.type === 'link') {
-    if (def.key === 'contact.email.link' || def.key === 'contact.link') return facts.email ? { href: `mailto:${facts.email}` } : null
-    if (def.key === 'contact.phone.link') return facts.phone ? { href: `tel:${facts.phone.replace(/[^\d+]/g, '')}` } : null
+    if (/^(privacy|terms)\./.test(def.key)) return null
     const href = toLink(facts.ctaLink, facts)
-    return href ? { href } : null
+    // A form can't be sent to an email address.
+    return href && (def.key !== 'form.link' || href.startsWith('https://')) ? { href } : null
   }
   if (def.type === 'list') {
     const source = LISTS[def.key]?.(facts) ?? []
@@ -209,15 +217,17 @@ export function composeSections(manifest: SlotManifest, answers: BriefAnswer[]):
     .map(({ key, label, optional }): SectionDraft => {
       const slots: Record<string, SlotValue> = {}
       const missing: string[] = []
-      for (const def of manifest.slots.filter((s) => (s.section ?? '') === key)) {
+      const defs = manifest.slots.filter((s) => (s.section ?? '') === key || s.alsoIn?.includes(key))
+      for (const def of defs) {
         if (def.type === 'image') continue
         const value = composeSlot(def, facts)
         if (value === null) missing.push(def.label)
         else slots[def.key] = value
       }
-      const body = manifest.slots.filter((s) => (s.section ?? '') === key && !/title$|text$/.test(s.key))
-      const covered = body.length === 0 || body.some((s) => slots[s.key] !== undefined)
-      const hide = optional && missing.length > 0 && !(covered && missing.length < 2 && body.every((s) => s.type !== 'list' || slots[s.key]))
+      const body = defs.filter((s) => !/title$|text$/.test(s.key))
+      const covered = (body.length ? body : defs).some((s) => slots[s.key] !== undefined)
+      const onlyPicture = defs.length > 0 && defs.every((s) => s.type === 'image')
+      const hide = optional && (onlyPicture || missing.length > 0) && !(covered && missing.length < 2 && body.every((s) => s.type !== 'list' || slots[s.key]))
       return { key, label, slots, hide, missing }
     })
     .filter((s) => Object.keys(s.slots).length > 0 || s.hide || s.missing.length > 0)
@@ -225,7 +235,9 @@ export function composeSections(manifest: SlotManifest, answers: BriefAnswer[]):
 
 export function applySection(content: PageContent, draft: SectionDraft): PageContent {
   if (draft.hide) return { ...content, hiddenSections: [...new Set([...content.hiddenSections, draft.key])] }
-  return { ...content, slots: { ...content.slots, ...draft.slots } }
+  // A quote in a brief comes without a photo or a number of stars.
+  const quote: Record<string, string> = draft.key === 'testimonial' && '--quote-stars' in content.variables ? { '--quote-stars': '0px', '--quote-photos': '0px' } : {}
+  return { ...content, slots: { ...content.slots, ...draft.slots }, variables: { ...content.variables, ...quote } }
 }
 
 export function composeAll(manifest: SlotManifest, sample: PageContent, answers: BriefAnswer[]): PageContent {

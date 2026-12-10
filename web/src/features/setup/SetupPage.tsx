@@ -48,7 +48,7 @@ function Setup({ project, step }: { project: ProjectDetail; step: SetupStep }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const draft = useSetupDraft(project)
-  const block = useAiProblem('build')
+  const block = useAiProblem()
   const scroller = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   /** Problems appear after trying to go on, not before. */

@@ -123,7 +123,7 @@ export function bindTools(tools: readonly AnyTool[], host: ToolHost): BoundTool[
       if (!expected) host.log.error('an AI tool failed', { tool: tool.name, err })
       const shown = expected ? err.message : 'Something went wrong.'
       part ??= host.startTool({ label: label || tool.name, detail: '', target: null })
-      host.endTool(part, { status: 'error', detail: shown.slice(0, 300) })
+      host.endTool(part, { status: 'error', detail: (err instanceof ToolError ? err.shown : shown).slice(0, 300) })
       done(false, shown)
       const fields = err instanceof ApiError ? Object.entries(err.fields).map(([name, text]) => `\n- ${name}: ${text}`).join('') : ''
       return { content: boundContent([{ type: 'text', text: expected ? `${shown}${fields}` : `${tool.name} failed because of a problem on the server. Try once more at most, then say that it didn’t work.` }]), isError: true }

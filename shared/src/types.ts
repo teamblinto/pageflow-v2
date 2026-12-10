@@ -415,7 +415,8 @@ export interface AssetRef {
   label: string
 }
 
-export type ProviderId = 'claude' | 'codex'
+/** Which ones exist is up to the server. */
+export type ProviderId = string
 
 export interface ModelOption {
   id: string
@@ -425,6 +426,21 @@ export interface ModelOption {
   available: boolean
   /** The one to start with when nobody has chosen. */
   isDefault: boolean
+  /** How hard it can think, least first, in the provider's words. Empty when that can't be chosen. */
+  efforts: string[]
+  defaultEffort: string | null
+  /** Offers quicker replies that use more of the plan. */
+  fastMode: boolean
+  /** Older or rarely used. Listed under “More models”. */
+  more: boolean
+  /** Another id it had before. Older conversations and browsers still use it. */
+  alias?: string
+}
+/** How a reply is made. What a model doesn't offer falls back to its default. */
+export interface ModelChoice {
+  modelId: string
+  effort?: string
+  fast?: boolean
 }
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -503,6 +519,20 @@ export interface Run {
   finishedAt: IsoDate | null
   progress: RunProgress | null
   error: { code: ApiErrorCode; message: string } | null
+  effort: string | null
+  fast: boolean
+  /** Null until the provider has reported something. */
+  usage: RunUsage | null
+}
+/** Only what the provider reported. Nothing here is estimated. */
+export interface RunUsage {
+  /** Everything the model read, including `cachedTokens`. */
+  inputTokens: number
+  /** Null when a reply didn't say, which isn't the same as none. */
+  cachedTokens: number | null
+  outputTokens: number
+  /** How full the conversation was at the last request. `max` is null when the provider didn't say. */
+  context: { used: number; max: number | null } | null
 }
 
 export interface ThreadSummary {
@@ -518,12 +548,21 @@ export interface ThreadDetail extends ThreadSummary {
   messages: Message[]
   /** Most recent run, active or finished. */
   lastRun: Run | null
+  usage: ThreadUsage
+}
+/** All replies of a conversation together. */
+export interface ThreadUsage extends Pick<RunUsage, 'inputTokens' | 'cachedTokens' | 'outputTokens'> {
+  /** Replies the sums include. */
+  reported: number
+  /** Finished replies the provider gave no numbers for. */
+  unreported: number
 }
 
 // ── AI connections ────────────────────────────────────────────────────────
 
 export interface AiConnection {
   provider: ProviderId
+  name: string
   status: 'disconnected' | 'connected' | 'expired' | 'limited'
   account: string | null
   plan: string | null
@@ -539,6 +578,32 @@ export interface CodexSignIn {
   verificationUrl: string
   userCode: string
   expiresAt: IsoDate
+}
+
+/** One allowance of a subscription, as the provider reports it. */
+export interface LimitWindow {
+  id: string
+  label: string
+  /** 0 to 100. */
+  usedPercent: number
+  resetsAt: IsoDate | null
+  /** Nothing works once it is used up. Others are for one model or for extra spending. */
+  planWide: boolean
+}
+export interface AiLimits {
+  provider: ProviderId
+  windows: LimitWindow[]
+  /** When `windows` was read. Null before the first time. */
+  checkedAt: IsoDate | null
+  /** Why there is nothing newer: the account has no such limits, or they couldn't be read. */
+  problem: 'unsupported' | 'failed' | null
+}
+
+/** A member's own Figma account. Nobody else can use it. */
+export interface FigmaConnection {
+  status: 'disconnected' | 'connected' | 'expired'
+  account: string | null
+  connectedAt: IsoDate | null
 }
 
 export interface AiUsageRow {
@@ -596,6 +661,7 @@ export type Topic =
   | 'members'
   | 'workspace'
   | 'ai'
+  | 'figma'
   | 'forms'
   | 'submissions'
   | 'templates'

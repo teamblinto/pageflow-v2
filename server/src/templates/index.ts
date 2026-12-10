@@ -6,7 +6,7 @@ import { liveProject } from '../projects/rows'
 import type { Services, Templates } from '../services'
 import { newId, nowIso } from '../util'
 import { assertValidTemplate, templateIssues } from './fit'
-import { readSamples } from './samples'
+import { readRetired, readSamples, sampleHash } from './samples'
 import { purgeTemplate, Versions } from './versions'
 
 interface SummaryRow {
@@ -105,6 +105,46 @@ export function createTemplates(s: Services): Templates {
     return id
   }
 
+  const trash = (id: Id, userId: Id, actorId: Id | null) => {
+    db.run('UPDATE templates SET deleted_at = ?, deleted_by = ? WHERE id = ?', nowIso(), userId, id)
+    audit.record(actorId, 'template.deleted', { kind: 'template', id })
+    bus.change('templates', id)
+    bus.change('trash')
+  }
+  /** Samples that no longer ship go to the Trash, unless someone made one their own. Returns their slugs. */
+  function retireSamples(ownerId: Id, added: string[]): string[] {
+    const retired = [...readRetired(s.config.samplesDir)].filter(([slug]) => added.includes(slug))
+    if (retired.length === 0) return []
+    const hashes = new Set(retired.map(([, hash]) => hash))
+    const untouched = db.all<{ id: Id }>(`SELECT t.id FROM templates t WHERE t.deleted_at IS NULL AND t.draft_files IS NULL
+      AND (SELECT count(*) FROM template_versions v WHERE v.template_id = t.id AND v.project_id IS NULL) = 1`)
+    for (const { id } of untouched) {
+      const template = detail(id)
+      if (template.latest && hashes.has(sampleHash({ ...template, files: template.latest.files }))) trash(id, ownerId, null)
+    }
+    return retired.map(([slug]) => slug)
+  }
+  const syncSamples = (ownerId: Id): number =>
+    db.tx(() => {
+      const added = db.setting<string[]>(ADDED_SAMPLES) ?? []
+      const missing = readSamples(s.config.samplesDir).filter((sample) => !added.includes(sample.slug))
+      for (const { slug, files: read, ...details } of missing) {
+        const files = read()
+        const problem = templateIssues(s.media, files).find((i) => i.severity === 'error')
+        if (problem) throw new Error(`The sample template “${slug}” isn’t valid: ${problem.message}`)
+        versions.add({ templateId: insert(ownerId, details, null), number: 1, notes: 'First version.', files, projectId: null, userId: ownerId })
+      }
+      const retired = retireSamples(ownerId, added)
+      // Remembered by name, so a sample someone deleted doesn't come back, and one they took out of the Trash stays.
+      if (missing.length + retired.length > 0) db.setSetting(ADDED_SAMPLES, [...added.filter((slug) => !retired.includes(slug)), ...missing.map((m) => m.slug)])
+      return missing.length
+    })
+  // An update can bring other samples.
+  s.lifecycle.onStart('sample templates', () => {
+    const owner = s.users.owner()
+    if (owner) syncSamples(owner.id)
+  })
+
   return {
     findVersion: (id) => versions.find(id),
     list() {
@@ -154,10 +194,7 @@ export function createTemplates(s: Services): Templates {
     remove: (actor, id) =>
       db.tx(() => {
         draftOf(id)
-        db.run('UPDATE templates SET deleted_at = ?, deleted_by = ? WHERE id = ?', nowIso(), actor.userId, id)
-        audit.record(actor.userId, 'template.deleted', { kind: 'template', id })
-        bus.change('templates', id)
-        bus.change('trash')
+        trash(id, actor.userId, actor.userId)
       }),
     createProjectVersion: (actor, { projectId, baseVersionId, files }) =>
       db.tx(() => {
@@ -172,20 +209,7 @@ export function createTemplates(s: Services): Templates {
         return version
       }),
 
-    addSamples: (ownerId) =>
-      db.tx(() => {
-        const added = db.setting<string[]>(ADDED_SAMPLES) ?? []
-        const missing = readSamples(s.config.samplesDir).filter((sample) => !added.includes(sample.slug))
-        for (const { slug, files: read, ...details } of missing) {
-          const files = read()
-          const problem = templateIssues(s.media, files).find((i) => i.severity === 'error')
-          if (problem) throw new Error(`The sample template “${slug}” isn’t valid: ${problem.message}`)
-          versions.add({ templateId: insert(ownerId, details, null), number: 1, notes: 'First version.', files, projectId: null, userId: ownerId })
-        }
-        // Remembered by name, so a sample someone deleted doesn't come back.
-        if (missing.length > 0) db.setSetting(ADDED_SAMPLES, [...added, ...missing.map((m) => m.slug)])
-        return missing.length
-      }),
+    addSamples: syncSamples,
 
     trashed: () =>
       db.all<TrashRow>('SELECT id, name AS label, deleted_at, deleted_by FROM templates WHERE deleted_at IS NOT NULL AND deleted_by IS NOT NULL').map((row) => trashItem('template', row)),

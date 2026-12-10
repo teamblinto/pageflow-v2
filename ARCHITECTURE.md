@@ -43,7 +43,8 @@ One team on one server doesn't need Postgres, Redis, a broker, object storage or
 | `projects` | Wizard draft, brief, content, revisions. Only writer of project content. | Pattern of `DocumentService` |
 | `page` (in `shared/`) | `render(template, content)` and conformance check | New; same one-renderer idea |
 | `media` | Upload checks, image re-encoding, storage | Port |
-| `ai` | Queue, adapters, tool registry, mode profiles | Port and adapt |
+| `ai` | Queue, adapters, model catalog, tool registry, mode profiles | Port and adapt |
+| `figma` | Each member's own Figma sign-in and MCP client | New |
 | `preview` | Signed preview URLs, screenshots, page checks | New; Chromium driver adapted |
 | `publishing` | Page links, visibility, published versions, share links | New |
 | `ops` | Health, watchdog, backup, admin CLI | Port |
@@ -66,7 +67,7 @@ HTTP routes and AI tools call the **same services**, so validation and permissio
 | `share_links` | → `page_link`; token hash, expiry, revoked |
 | `threads` | `kind`: `build` (one per project) or `chat` |
 | `thread_refs` | assets created or @-referenced in a thread |
-| `runs` → `run_events`; `messages` | status, model, usage, author; events are ordered for replay |
+| `runs` → `run_events`; `messages` | status, provider, model, effort, speed, usage, author; events are ordered for replay |
 | `media` | SHA-256 id, type, provenance |
 | `audit_log` | membership changes, deletions, confirmations, publishing and visibility changes |
 
@@ -97,6 +98,8 @@ Slot types are text, limited inline rich text, image, link (including a form's d
 5. **Check.** Chromium renders at mobile and desktop widths and reports overflow, broken images, empty required slots and leftover sample text.
 
 **Requests the template can't satisfy** ("add a pricing table") get a plain explanation, not a workaround. A member can choose another template or explicitly create a project-only template version, which passes the same validation. The build agent can't do this itself.
+
+**Included template.** Only `shared/templates/leadgen` ships. Samples that shipped before are listed in `retired.json` with a hash. At the next start, unchanged ones go to the Trash once; those someone edited or restored stay. Built projects keep their pinned version. A project still in setup with a retired sample has to choose again.
 
 These controls guarantee structure and styling. They can't guarantee that copy is *true*, so the prompt forbids invented facts, missing information is flagged, and a person reviews the page.
 
@@ -133,7 +136,20 @@ The server pauses the call and shows the exact action and target. Approval cover
 - **Subscription only:** API-key variables are stripped from the CLI environment, and a run is refused if the CLI reports any other billing method.
 - **Parallel runs:** one per conversation and up to three overall (configurable); other requests queue. Claude runs are separate CLI processes sharing one login; Codex runs are threads on the shared app-server. Before release, test that the login refreshes cleanly while runs overlap. If it doesn't, set the limit to one. Parallel runs use up plan limits faster.
 - **Members** use the owner's connection. The owner can switch this off, and usage is recorded per member.
-- **Limits and expiry:** a plan limit ends the run and shows the reset time. An expired login shows "Reconnect".
+- **Limits and expiry:** a plan limit ends the run and shows the reset time. An expired login shows "Reconnect". A limit on one model leaves the others usable, and a stopped reply can go on with another model.
+
+**Models and limits come from the provider** (after bitz and T3 Code). Each adapter asks its CLI what the account offers: names, effort levels, fast mode and plan windows. Claude is asked through the Agent SDK without a prompt, so no model runs; Codex through `model/list` and `account/rateLimits/read`. `ai/catalog.ts` asks one question at a time, at most every 5 minutes (30 seconds when someone presses refresh), and keeps the last good answer. Limits belong to one sign-in and are never shown for another. The web app has no list of models or providers: a new adapter appears in the picker and in Usage, and only needs its own sign-in screen. Ids from before discovery work as aliases.
+
+Token counts, context and limits are only what was reported. Missing numbers are null and shown as not reported, never as 0.
+
+**Figma.** `server/src/figma` is an MCP client for `https://mcp.figma.com/mcp`.
+
+- **Sign-in:** OAuth with discovery, PKCE (S256), state, a resource indicator and an issuer check, tied to one member, session and signed cookie.
+- **Credentials:** one file per member, `<home>/figma/<userId>.json` (0600, which has no effect on Windows), never in the database, backups, logs or a conversation.
+- **Requests** go only to figma.com over https, follow no redirects, and have time and size limits. Calls at the same time share one token refresh. A refused refresh means `expired`; a network failure doesn't.
+- **Disconnecting** or removing a member deletes the file first and then tries to revoke the login. A refresh or sign-in still on its way can't bring it back.
+- **Access:** runs get four read-only tools, only while the member who started the run is connected, and only for files that member linked to. Links in a project's request count only for whoever typed them, not for whoever presses Build. Results are marked as untrusted data.
+- **Known cost:** Codex fixes a conversation's tools at its start. When connected and unconnected members take turns in one project, it starts a new session from the transcript.
 
 Accepted risk (owner decision): provider terms restrict sharing a personal plan with other users, so a provider could limit or block the account. The rest of the app works without AI.
 
@@ -213,7 +229,7 @@ draft ──► form + response ──► template ──► review ──confir
 
 **Build order:** (1) auth, members, forms; (2) templates, renderer, preview; (3) wizard and build mode with Claude; (4) publishing; (5) general chat; (6) Codex.
 
-**Not in v1:** custom domains per page, page analytics, live co-editing, third-party MCP connections, AI image generation, multiple workspaces.
+**Not in v1:** custom domains per page, page analytics, live co-editing, MCP connections other than Figma, AI image generation, multiple workspaces.
 
 | # | Please confirm | Recommendation |
 |---|---|---|

@@ -1,5 +1,6 @@
 import type {
   AiConnection,
+  AiLimits,
   AiUsageRow,
   Answers,
   AssetRef,
@@ -7,6 +8,7 @@ import type {
   ChangeEvent,
   ClaudeSignIn,
   CodexSignIn,
+  FigmaConnection,
   FileAnswer,
   FormDetail,
   FormSchema,
@@ -14,6 +16,7 @@ import type {
   Id,
   Invite,
   InvitePreview,
+  ModelChoice,
   ModelOption,
   PageContent,
   PageLink,
@@ -85,7 +88,10 @@ export interface ApiClient {
   }
   ai: {
     connections: () => Promise<AiConnection[]>
-    models: () => Promise<ModelOption[]>
+    /** What the connected accounts offer. `refresh` asks them again first. */
+    models: (refresh?: boolean) => Promise<ModelOption[]>
+    /** How much of each subscription is used. Read at most every few minutes unless `refresh` is set. */
+    limits: (refresh?: boolean) => Promise<AiLimits[]>
     usage: () => Promise<AiUsageRow[]>
     startClaudeSignIn: () => Promise<ClaudeSignIn>
     completeClaudeSignIn: (code: string) => Promise<AiConnection>
@@ -94,6 +100,12 @@ export interface ApiClient {
     /** Resolves once the device code is approved. */
     waitForCodexSignIn: (signal?: AbortSignal) => Promise<AiConnection>
     disconnect: (provider: ProviderId) => Promise<void>
+  }
+  figma: {
+    get: () => Promise<FigmaConnection>
+    /** Where the browser goes next: on to Figma, where the member allows access, and back to `/settings/connections`. `client` is for an app of their own that Figma has approved. */
+    connect: (client?: { id: string; secret: string }) => Promise<{ url: string }>
+    disconnect: () => Promise<void>
   }
   forms: {
     list: () => Promise<FormSummary[]>
@@ -177,14 +189,14 @@ export interface ApiClient {
     /** Live snapshots while a run streams. Returns an unsubscribe function. */
     watch: (threadId: Id, listener: (thread: ThreadDetail) => void) => () => void
     /** Creates the chat and sends its first message. */
-    create: (input: { text: string; refs: AssetRef[]; modelId: string }) => Promise<ThreadDetail>
+    create: (input: ModelChoice & { text: string; refs: AssetRef[] }) => Promise<ThreadDetail>
     /** In a project, `fix` asks the AI to work through the open checks. */
-    send: (threadId: Id, input: { text: string; refs: AssetRef[]; modelId: string; fix?: boolean }) => Promise<ThreadDetail>
+    send: (threadId: Id, input: ModelChoice & { text: string; refs: AssetRef[]; fix?: boolean }) => Promise<ThreadDetail>
     rename: (threadId: Id, title: string) => Promise<void>
     remove: (threadId: Id) => Promise<void>
     stop: (runId: Id) => Promise<void>
-    /** Resumes an interrupted or failed run. */
-    continueRun: (runId: Id) => Promise<void>
+    /** Resumes an interrupted or failed run, with its own model unless `choice` names another. */
+    continueRun: (runId: Id, choice?: ModelChoice) => Promise<void>
     decide: (confirmationId: Id, approve: boolean) => Promise<void>
   }
   media: {

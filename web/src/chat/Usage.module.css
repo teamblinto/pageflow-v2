@@ -1,0 +1,112 @@
+button.trigger {
+  min-width: calc(var(--control) - 0.375rem);
+  padding-inline: 0.4375rem;
+}
+button.warned {
+  color: var(--warning);
+}
+.ring {
+  rotate: -90deg;
+  fill: none;
+  stroke: var(--line-control);
+  stroke-width: 2.5;
+}
+.ring circle + circle {
+  stroke: var(--ink-2);
+}
+.ring[data-level='low'] circle + circle {
+  stroke: var(--warning);
+}
+.sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.sections h3 {
+  font-size: var(--text-md);
+}
+.sections > section,
+.limits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.line strong {
+  margin-right: var(--s2);
+  font-weight: 550;
+}
+.meter [role='meter'] {
+  height: 0.375rem;
+  margin-block: var(--s1);
+  border-radius: 99px;
+  background: var(--pressed);
+  overflow: hidden;
+}
+.meter [role='meter'] > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink-2);
+}
+.meter[data-level='low'] [role='meter'] > span {
+  background: var(--warning);
+}
+.meter[data-level='low'] strong {
+  color: var(--warning);
+}
+.meter[data-level='critical'] [role='meter'] > span {
+  background: var(--danger);
+}
+.meter[data-level='critical'] strong {
+  color: var(--danger);
+}
+/* This mode drops background colours. */
+@media (forced-colors: active) {
+  .meter [role='meter'] {
+    border: 1px solid;
+  }
+  .meter [role='meter'] > span {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+.tokens {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.tokens :is(th, td) {
+  padding-block: 0.125rem;
+  text-align: right;
+  font-weight: 450;
+}
+.tokens :is(th, td):first-child {
+  text-align: left;
+}
+.tokens thead {
+  color: var(--ink-3);
+}
+.text {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.source {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}

@@ -44,6 +44,7 @@ function createPeople(s: Services): Services['members'] {
         bus.change('members', userId)
       })
       s.threads.stopRuns({ userId })
+      s.figma.forget(userId)
     },
 
     /** The newest first. A new link doesn't move an invite. */

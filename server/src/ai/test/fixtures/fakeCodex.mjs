@@ -24,6 +24,7 @@ function serve() {
     answers.set(`s${ids}`, resolve)
   })
   let threads = 0
+  const totals = {}
 
   async function turn(threadId, turnId, text) {
     const say = (words) => {
@@ -33,12 +34,19 @@ function serve() {
       notify('item/completed', { threadId, item: { type: 'agentMessage', id, text: words } })
     }
     const end = (status, error = null) => notify('turn/completed', { threadId, turn: { id: turnId, status, error } })
-    notify('thread/tokenUsage/updated', { threadId, tokenUsage: { last: { inputTokens: 10, outputTokens: 5 } } })
+    notify('turn/started', { threadId, turn: { id: turnId } })
+    notify('thread/tokenUsage/updated', { threadId, turnId: 'an-old-turn', tokenUsage: { last: { inputTokens: 500, outputTokens: 5 } } })
+    if (text !== 'model limit') totals[threadId] = (totals[threadId] ?? 0) + 15
+    notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: { total: { totalTokens: totals[threadId] }, last: { totalTokens: 15, inputTokens: 10, cachedInputTokens: 4, outputTokens: 5 }, modelContextWindow: 1000 } })
     if (text === 'hang') return
     if (text === 'crash') return process.stderr.write('refresh_token: "rt_abcdefghijklmnopqrst" at https://auth.test/x', () => process.exit(3))
     if (text === 'shell') return notify('item/started', { threadId, item: { type: 'commandExecution', id: 'x' } })
     if (text === 'limit') {
       notify('account/rateLimits/updated', { rateLimits: { primary: { usedPercent: 100, resetsAt: 4102444800 }, secondary: { usedPercent: 20, resetsAt: 4202444800 }, rateLimitReachedType: 'rate_limit_reached' } })
+      return end('failed', { message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded' })
+    }
+    if (text === 'model limit') {
+      notify('account/rateLimits/updated', { rateLimits: { limitId: 'codex_spark', primary: { usedPercent: 100, resetsAt: 4102444800 } } })
       return end('failed', { message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded' })
     }
     if (text === 'signed out') return end('failed', { message: 'Your session has ended.', codexErrorInfo: 'unauthorized' })
@@ -66,7 +74,11 @@ function serve() {
     },
     'account/login/cancel': () => ({}),
     'account/logout': () => (rmSync(at('auth.json'), { force: true }), {}),
-    'model/list': () => ({ data: [{ model: 'gpt-other', isDefault: false }, { model: 'gpt-test', isDefault: true }] }),
+    'model/list': (p) =>
+      p.cursor === 'more'
+        ? { data: [{ model: 'gpt-test', displayName: 'Test', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }], defaultReasoningEffort: 'low', serviceTiers: [{ id: 'priority', name: 'Fast' }] }], nextCursor: null }
+        : { data: [{ model: 'gpt-other', isDefault: false }], nextCursor: 'more' },
+    'account/rateLimits/read': () => ({ rateLimits: {}, rateLimitsByLimitId: { codex: { primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: { usedPercent: 34, windowDurationMins: 10080, resetsAt: 4202444800 } } } }),
     'thread/start': (p) => (writeFileSync(at('thread.json'), JSON.stringify(p)), { thread: { id: `thread-${++threads}` } }),
     'thread/resume': (p) => {
       if (p.threadId === 'thread-gone') throw new Error('no rollout found')

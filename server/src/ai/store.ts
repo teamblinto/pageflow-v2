@@ -1,4 +1,4 @@
-import { ApiError, type AssetRef, type ConfirmationPart, type Id, type IsoDate, type Message, type MessagePart, type ProviderId, type Run, type ThreadDetail, type ThreadSummary } from '@pageflow/shared'
+import { ApiError, type AssetRef, type ConfirmationPart, type Id, type IsoDate, type Message, type MessagePart, type ProviderId, type Run, type RunUsage, type ThreadDetail, type ThreadSummary, type ThreadUsage } from '@pageflow/shared'
 import type { Db } from '../db'
 import { DAY, newId, nowIso } from '../util'
 import type { TurnUsage } from './contract'
@@ -20,6 +20,11 @@ interface RunRow {
   kind: Run['kind']
   status: Run['status']
   model_id: string
+  /** Null only in rows that tests made. */
+  provider: ProviderId | null
+  effort: string | null
+  fast: number
+  usage: string | null
   started_by: Id
   started_at: IsoDate
   finished_at: IsoDate | null
@@ -46,6 +51,8 @@ export interface ConfirmationRow {
   status: ConfirmationPart['status']
   expires_at: IsoDate
 }
+/** With what was chosen for it. */
+export type NewRun = Pick<Run, 'threadId' | 'kind' | 'modelId' | 'startedBy' | 'effort' | 'fast'> & { provider: { id: ProviderId } }
 export type EndStatus = 'done' | 'stopped' | 'interrupted' | 'failed'
 
 /** A project's thread is called what the project is called now. */
@@ -56,6 +63,11 @@ const EVENTS_PER_RUN = 1000
 const DELETED_RUNS = 'ai.deletedRuns'
 type DeletedRuns = Record<Id, { runs: number; lastRunAt: IsoDate }>
 
+/** Null when the provider reported nothing. Rows from before an update lack the newer numbers. */
+function toUsage(stored: string | null): RunUsage | null {
+  const { inputTokens = 0, cachedTokens = null, outputTokens = 0, context = null } = JSON.parse(stored ?? '{}') as TurnUsage
+  return inputTokens + outputTokens > 0 || context ? { inputTokens, cachedTokens, outputTokens, context } : null
+}
 const toRun = (r: RunRow): Run => ({
   id: r.id,
   threadId: r.thread_id,
@@ -67,6 +79,9 @@ const toRun = (r: RunRow): Run => ({
   finishedAt: r.finished_at,
   progress: r.progress === null ? null : (JSON.parse(r.progress) as Run['progress']),
   error: r.error === null ? null : (JSON.parse(r.error) as Run['error']),
+  effort: r.effort,
+  fast: r.fast === 1,
+  usage: toUsage(r.usage),
 })
 const toMessage = (r: MessageRow): Message => ({
   id: r.id,
@@ -140,7 +155,7 @@ export class AiStore {
     return { id: t.id, kind: t.kind, title: t.title, updatedAt: t.updated_at, activeRun: this.activeRun(t.id) }
   }
   detail(t: ThreadRow): ThreadDetail {
-    return { ...this.summary(t), projectId: t.project_id, messages: this.messages(t.id), lastRun: this.lastRun(t.id) }
+    return { ...this.summary(t), projectId: t.project_id, messages: this.messages(t.id), lastRun: this.lastRun(t.id), usage: this.threadUsage(t.id) }
   }
   createThread(input: { kind: ThreadRow['kind']; projectId: Id | null; ownerId: Id; title: string }): Id {
     const id = newId('th')
@@ -191,8 +206,8 @@ export class AiStore {
     return row ? toRun(row) : null
   }
   /** Oldest first. */
-  activeRuns(): (Run & { attempts: number })[] {
-    return this.db.all<RunRow>(`SELECT * FROM runs WHERE status IN ${ACTIVE} ORDER BY rowid`).map((r) => ({ ...toRun(r), attempts: r.attempts }))
+  activeRuns(): (Run & { attempts: number; provider: ProviderId | null })[] {
+    return this.db.all<RunRow>(`SELECT * FROM runs WHERE status IN ${ACTIVE} ORDER BY rowid`).map((r) => ({ ...toRun(r), attempts: r.attempts, provider: r.provider }))
   }
   /** The last runs of projects that still say `building` although nothing works on them. */
   unsettledBuilds(): Run[] {
@@ -204,10 +219,10 @@ export class AiStore {
     return this.db.all<RunRow>("SELECT * FROM runs WHERE status = 'queued' ORDER BY rowid").map(toRun)
   }
   /** The index on active runs allows one per thread. */
-  addRun(input: Pick<Run, 'threadId' | 'kind' | 'modelId' | 'startedBy'>): Run {
+  addRun(input: NewRun): Run {
     if (this.activeRun(input.threadId)) throw new ApiError('conflict', 'Wait for the current reply, or stop it first.')
     const id = newId('run')
-    this.db.insert('runs', { id, thread_id: input.threadId, kind: input.kind, status: 'queued', model_id: input.modelId, started_by: input.startedBy, started_at: nowIso() })
+    this.db.insert('runs', { id, thread_id: input.threadId, kind: input.kind, status: 'queued', model_id: input.modelId, provider: input.provider.id, effort: input.effort, fast: Number(input.fast), started_by: input.startedBy, started_at: nowIso() })
     return this.run(id)!
   }
   startRun(id: Id): void {
@@ -215,7 +230,7 @@ export class AiStore {
   }
   /** Saves what changes while a run works. A run that has ended stays as it is. */
   saveProgress(run: Run): void {
-    this.db.run(`UPDATE runs SET status = ?, progress = ? WHERE id = ? AND status IN ${ACTIVE}`, run.status, run.progress && JSON.stringify(run.progress), run.id)
+    this.db.run(`UPDATE runs SET status = ?, progress = ?, usage = coalesce(?, usage) WHERE id = ? AND status IN ${ACTIVE}`, run.status, run.progress && JSON.stringify(run.progress), run.usage && JSON.stringify(run.usage), run.id)
   }
   /** False when the run had already ended. */
   endRun(id: Id, status: EndStatus, error: Run['error']): boolean {
@@ -223,6 +238,18 @@ export class AiStore {
   }
   saveUsage(id: Id, usage: TurnUsage): void {
     this.db.run('UPDATE runs SET usage = ? WHERE id = ?', JSON.stringify(usage), id)
+  }
+  /** Some providers say only at the end how much fits into a conversation. Until then it is what they last said about the model. */
+  contextMax(modelId: string): number | null {
+    return this.db.one<{ max: number }>("SELECT json_extract(usage, '$.context.max') AS max FROM runs WHERE model_id = ? AND json_extract(usage, '$.context.max') IS NOT NULL ORDER BY rowid DESC LIMIT 1", modelId)?.max ?? null
+  }
+  threadUsage(threadId: Id): ThreadUsage {
+    return this.db.one<ThreadUsage>(
+      `SELECT coalesce(sum(input), 0) AS inputTokens, CASE WHEN count(*) FILTER (WHERE input + output > 0 AND cached IS NULL) = 0 THEN coalesce(sum(cached), 0) END AS cachedTokens, coalesce(sum(output), 0) AS outputTokens, count(*) FILTER (WHERE input + output > 0) AS reported,
+         count(*) FILTER (WHERE input + output = 0 AND attempts > 0 AND finished_at IS NOT NULL) AS unreported
+       FROM (SELECT attempts, finished_at, coalesce(json_extract(usage, '$.inputTokens'), 0) AS input, json_extract(usage, '$.cachedTokens') AS cached, coalesce(json_extract(usage, '$.outputTokens'), 0) AS output FROM runs WHERE thread_id = ?)`,
+      threadId,
+    )!
   }
   usage(): { userId: Id; name: string; runs: number; lastRunAt: IsoDate | null }[] {
     const kept = this.db.setting<DeletedRuns>(DELETED_RUNS) ?? {}

@@ -335,6 +335,11 @@
     border-radius: 0;
   }
   .chosen {
-    grid-template-columns: 7rem minmax(0, 1fr);
+    grid-template-columns: min(7rem, 32%) minmax(0, 1fr);
+  }
+  /* Large text needs more than one line. */
+  .chosenActions > * {
+    max-width: 100%;
+    white-space: normal;
   }
 }

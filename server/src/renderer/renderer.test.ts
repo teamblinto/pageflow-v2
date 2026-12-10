@@ -170,15 +170,18 @@ describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
       fileFetch: `fetch('file:///etc/passwd').then((r) => r.text()).then((t) => { document.body.textContent = 'LEAKED' + t })`,
     })
     it('gets nothing out, whatever it tries, and the page is still checked', async () => {
+      // The usual time for a page: this is about what gets out, not about pages that hang.
+      const patient = new RenderPool({ executablePath: executablePath!, sandbox, log: silentLogger })
       const names = Object.keys(attacks())
       for (let i = 0; i < names.length; i += 2)
         await Promise.all(
           names.slice(i, i + 2).map(async (name) => {
             // The extra section proves that the real page was measured, not an error page.
-            const r = await render(page({ body: '<section data-pf-section="real"><div style="width:700px">x</div></section>', js: attacks()[name]! }))
+            const r = await patient.render(input(page({ body: '<section data-pf-section="real"><div style="width:700px">x</div></section>', js: attacks()[name]! })))
             expect(r.overflowSection, name).toBe('real')
           }),
         )
+      await patient.close()
       expect(arrived).toEqual([])
     }, 120_000)
 
@@ -201,7 +204,7 @@ describe.skipIf(!executablePath)(`renderer with real Chromium${skip}`, () => {
       // Without the flags all of it arrives, so the silence with them means something.
       expect([...(await attempt([]))]).toEqual(expect.arrayContaining(['GET /raw', 'UPGRADE /raw', 'UDP']))
       expect(await attempt(NO_NETWORK)).toEqual(new Set())
-    })
+    }, 60_000)
 
     it('reaches no file or address of this machine from inside the page', async () => {
       const file = pathToFileURL(import.meta.filename).href

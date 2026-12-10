@@ -163,6 +163,76 @@ test('a removed member’s runs stop', async () => {
   await t.runtime.queue.released(mine.id)
 })
 
+describe('models', () => {
+  const chosen = async (o: object) => (await t.settled((await t.threads.create(t.owner, { text: 'hi', ...opus, ...o })).id)).lastRun!
+  test('a reply is made with what was chosen, as far as the model has it', async () => {
+    expect(await chosen({})).toMatchObject({ effort: 'high', fast: false })
+    expect(await chosen({ effort: 'low', fast: true })).toMatchObject({ effort: 'low', fast: true })
+    expect(t.fake.turns.at(-1)).toMatchObject({ model: 'claude-opus', effort: 'low', fast: true })
+    expect(await chosen({ effort: 'extreme' })).toMatchObject({ effort: 'high' })
+    expect(await chosen({ modelId: 'claude-sonnet', effort: 'low', fast: true })).toMatchObject({ effort: null, fast: false })
+    await expect(call(t, t.owner, 'threads.create', { text: 'hi', refs: [], modelId: 'gone' })).rejects.toMatchObject({ code: 'ai_unavailable', message: 'This model isn’t available. Choose another one.' })
+  })
+  test('a continued reply keeps them, also when the model has another id now', async () => {
+    t.fake.script = () => ({ status: 'failed', error: { code: 'model_limit', message: '' } })
+    const run = await chosen({ effort: 'low', fast: true })
+    expect(run.error).toEqual({ code: 'ai_limit', message: 'The Claude plan limit for this model is reached. Everything done so far is saved. Choose another model to go on.' })
+    t.fake.script = (turn) => turn.say('Done.')
+    const models = t.fake.models()
+    t.fake.models = () => models.map((m) => ({ ...m, id: `${m.id}-9`, alias: m.id }))
+    await t.threads.continueRun(t.owner, run.id)
+    expect((await t.settled(run.threadId)).lastRun).toMatchObject({ modelId: 'claude-opus-9', effort: 'low', fast: true, status: 'done' })
+    expect(await t.ai.models(t.owner)).toMatchObject([{ id: 'claude-opus-9', alias: 'claude-opus' }, {}])
+  })
+  test('a reply can go on with another model', async () => {
+    t.fake.script = () => ({ status: 'failed', error: { code: 'model_limit', message: '' } })
+    const run = await chosen({ effort: 'low', fast: true })
+    t.fake.script = (turn) => turn.say('Done.')
+    await expect(call(t, t.owner, 'threads.continueRun', run.id, { modelId: 'gone' })).rejects.toMatchObject({ code: 'ai_unavailable' })
+    await call(t, t.owner, 'threads.continueRun', run.id, { modelId: 'claude-sonnet' })
+    expect((await t.settled(run.threadId)).lastRun).toMatchObject({ modelId: 'claude-sonnet', effort: null, fast: false, status: 'done' })
+  })
+  test('a run belongs to its subscription, whatever the list says', async () => {
+    t.fake.script = (turn) => turn.sleep(60_000)
+    const { id } = t.ask('go')
+    t.fake.models = () => []
+    await t.ai.disconnect(t.owner, 'claude')
+    expect(t.threads.snapshot(t.owner, id).lastRun?.status).toBe('stopped')
+    await t.runtime.queue.released(id)
+  })
+})
+
+describe('usage', () => {
+  const none = { inputTokens: 0, cachedTokens: 0, outputTokens: 0, reported: 0, unreported: 0 }
+  test('is shown while a reply is written, and kept when it is stopped', async () => {
+    t.fake.script = async ({ input, sleep }) => {
+      input.onEvent({ type: 'usage', usage: { inputTokens: 100, cachedTokens: 80, outputTokens: 1, context: { used: 101, max: null } } })
+      await sleep(60_000)
+    }
+    const { id, lastRun } = t.ask('go')
+    expect(t.threads.snapshot(t.owner, id).usage).toEqual(none)
+    const live = { inputTokens: 100, cachedTokens: 80, outputTokens: 1, context: { used: 101, max: null } }
+    expect((await t.until(id, (d) => d.activeRun?.usage != null)).activeRun?.usage).toEqual(live)
+    await t.threads.stop(t.owner, lastRun!.id)
+    await t.runtime.queue.released(id)
+    expect(t.threads.snapshot(t.owner, id)).toMatchObject({ lastRun: { status: 'stopped', usage: live }, usage: { inputTokens: 100, cachedTokens: 80, outputTokens: 1, reported: 1, unreported: 0 } })
+  })
+  test('adds up what was reported and says what wasn’t', async () => {
+    t.fake.script = () => ({ status: 'done', usage: { inputTokens: 10, outputTokens: 5, context: { used: 15, max: 1000 } } })
+    const { id } = t.ask('a')
+    await t.settled(id)
+    // From before the cached part was stored.
+    t.db.run("UPDATE runs SET usage = '{\"inputTokens\":10,\"outputTokens\":5,\"turns\":1,\"context\":{\"used\":15,\"max\":1000}}'")
+    t.fake.script = (turn) => turn.say('x').then(() => ({ status: 'done' }))
+    await t.threads.send(t.owner, id, { text: 'b', ...opus })
+    expect((await t.settled(id)).lastRun?.usage).toBeNull()
+    t.fake.script = (turn) => turn.say('x').then(() => ({ status: 'done', usage: { inputTokens: 20, cachedTokens: 7, outputTokens: 1, context: { used: 21, max: null } } }))
+    await t.threads.send(t.owner, id, { text: 'c', ...opus })
+    // The model's room is known from an earlier reply.
+    expect(await t.settled(id)).toMatchObject({ lastRun: { usage: { cachedTokens: 7, context: { used: 21, max: 1000 } } }, usage: { inputTokens: 30, cachedTokens: null, outputTokens: 6, reported: 2, unreported: 1 } })
+  })
+})
+
 describe('connections', () => {
   const at = '2030-05-06T14:30:00.000Z'
   test.each([
@@ -171,13 +241,15 @@ describe('connections', () => {
     [{ status: 'disconnected' }, 'ai_unavailable', 'Claude isn’t connected. The owner can connect it in Settings.'],
   ] as const)('%o', async (state, code, message) => {
     t.fake.setConnection(state)
-    expect((await t.ai.models(t.owner)).map((m) => m.available)).toEqual([false, false, false])
+    expect((await t.ai.models(t.owner)).map((m) => m.available)).toEqual(state.status === 'disconnected' ? [] : [false, false])
     await expect(call(t, t.owner, 'threads.create', { text: 'hi', ...opus })).rejects.toMatchObject({ code, message })
   })
   test('members can be kept from using AI', async () => {
     saveWorkspaceSettings(t.db, { membersCanUseAi: false })
-    expect((await t.ai.models(t.member)).map((m) => m.available)).toEqual([false, false, false])
-    expect((await t.ai.models(t.owner)).map((m) => m.available)).toEqual([true, true, false])
+    expect((await t.ai.models(t.member, true)).map((m) => m.available)).toEqual([false, false])
+    expect(await t.ai.limits(t.member)).toEqual([])
+    expect(await t.ai.limits(t.owner, true)).toMatchObject([{ provider: 'claude', windows: [{ usedPercent: 35 }] }])
+    expect((await t.ai.models(t.owner)).map((m) => m.available)).toEqual([true, true])
     expect(() => t.ask('hi', t.member)).toThrow('The owner has turned off AI for members.')
     const d = t.ask('hi')
     await t.settled(d.id)

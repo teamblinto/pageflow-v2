@@ -8,7 +8,7 @@ const { appCsp } = (await import(new URL('../../server/src/http/security.ts', im
 
 const screens: [path: string, ready: (page: Page) => ReturnType<Page['locator']>][] = [
   ['/', (p) => p.getByText('Harbour & Oak').first()],
-  ['/templates/tpl_launch/edit', (p) => p.getByRole('textbox', { name: 'HTML code' })],
+  ['/templates/tpl_leadgen/edit', (p) => p.getByRole('textbox', { name: 'HTML code' })],
   ['/projects/prj_harbour', (p) => p.getByRole('textbox', { name: 'Ask for a change' })],
   ['/forms/form_brief', (p) => p.getByRole('textbox').first()],
   ['/f/landing-brief-7k2m', (p) => p.getByRole('textbox').first()],
