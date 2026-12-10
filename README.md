@@ -52,9 +52,12 @@ Codex is off by default. See [Known limits](#known-limits).
 
 ## Connect Figma (optional)
 
-Each member can connect their own Figma account in **Settings → Connections**. The AI can then read designs they link to in a message. It can’t change anything in Figma.
+Each member can connect their own Figma account in **Settings → Connections**. The AI can then read designs they link to in a message. It can’t change anything in Figma. There is nothing to set up: Pageflow’s own Claude Code connects to Figma, so Figma’s page asks for access for “Claude Code”.
 
-Figma only lets in apps it has approved for its MCP server. [Ask Figma for access](https://developers.figma.com/docs/figma-mcp-server/) with `<app address>/api/figma/callback` as the redirect address. Then set `PAGEFLOW_FIGMA_CLIENT_ID` and put the secret in a file: `PAGEFLOW_FIGMA_CLIENT_SECRET_FILE`, or `deploy/secrets/figma-client-secret` with Docker. Members can also enter an approved app of their own.
+1. Choose **Connect**, open the link and allow access within 5 minutes.
+2. The browser ends at an address that starts with `http://localhost`. If Pageflow runs on the same computer, you are done. Otherwise the page can’t open, which is expected: copy its whole address and paste it in Pageflow.
+
+This works with Claude models only, not with Codex. Your personal Claude and Figma logins are never used.
 
 ## Settings
 
@@ -122,6 +125,6 @@ Tests use a scripted AI and never a real login. `web/e2e` tests the interface wi
 - **Plan limits:** Claude’s come from an experimental part of its SDK. A login made with `claude setup-token` can’t ask for them, so they show only after a reply that brings them. Codex’s separate limits for single models aren’t shown.
 - **Fast mode** can use paid extra usage. It is hidden for accounts that can’t use it.
 - **Codex models** are read when Codex starts. New ones appear after a restart or a new sign-in.
-- **Figma** hasn’t been tested with a real approved app. How much can be read depends on each member’s plan and seat. What the AI read for one member stays in the project’s conversation, which all members see.
+- **Figma:** how much can be read depends on each member’s plan and seat. What the AI read for one member stays in the project’s conversation, which all members see. The connection uses parts of Claude’s SDK that aren’t in its public types, so an update could break it.
 - **The included template** sends its form to an https address you enter. Until then it tells visitors that nothing was sent. Its tablet and phone layouts are derived, because the design only has a desktop one.
 - One installation is one workspace on one server.

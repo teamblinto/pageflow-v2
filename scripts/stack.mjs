@@ -31,7 +31,7 @@ function createSecrets() {
   mkdirSync(dir, { recursive: true })
   // The folder keeps other people out. The files are readable because the containers have users of their own.
   chmodSync(dir, 0o700)
-  for (const [name, make] of [['renderer-token', () => randomBytes(32).toString('hex')], ['smtp-password', () => ''], ['google-client-secret', () => ''], ['figma-client-secret', () => '']]) {
+  for (const [name, make] of [['renderer-token', () => randomBytes(32).toString('hex')], ['smtp-password', () => ''], ['google-client-secret', () => '']]) {
     const path = join(dir, name)
     if (!existsSync(path) || (name === 'renderer-token' && !readFileSync(path, 'utf8').trim())) writeFileSync(path, make())
     chmodSync(path, 0o644)

@@ -32,6 +32,9 @@ export const CLAUDE_ENV = {
   CLAUDE_AGENT_SDK_CLIENT_APP: 'pageflow/1',
 }
 
+/** For signing in. The server has no browser, and on a computer the member's is the right one. */
+export const NO_BROWSER = { BROWSER: process.platform === 'win32' ? 'none' : 'true' }
+
 /**
  * Claude Code reduced to a model with our tools. `tools` decides what exists: without it the
  * model would have a shell and files. `canUseTool` denies whatever still gets through.

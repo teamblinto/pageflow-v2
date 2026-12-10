@@ -10,6 +10,7 @@ import {
   type AiConnection,
   type ApiClient,
   type ChangeEvent,
+  type FigmaConnection,
   type FormSchema,
   type Id,
   type InvitePreview,
@@ -405,12 +406,15 @@ export const mockClient: ApiClient = {
 
   figma: {
     get: () => query((db, user) => db.figma?.[user.id] ?? { status: 'disconnected', account: null, connectedAt: null }),
-    // There is no Figma to visit, so the member comes straight back.
-    connect: () =>
+    connect: () => query(() => ({ url: 'https://www.figma.com/' })),
+    // There is no Figma to come back from, so any address works.
+    complete: () =>
       mutate((db, user) => {
-        db.figma = { ...db.figma, [user.id]: { status: 'connected', account: user.email, connectedAt: nowIso() } }
-        return { url: '/settings/connections?figma=connected' }
+        const connection: FigmaConnection = { status: 'connected', account: user.email, connectedAt: nowIso() }
+        db.figma = { ...db.figma, [user.id]: connection }
+        return connection
       }, ev('figma')),
+    cancel: () => query(() => undefined),
     disconnect: () => mutate((db, user) => void delete db.figma?.[user.id], ev('figma')),
   },
 

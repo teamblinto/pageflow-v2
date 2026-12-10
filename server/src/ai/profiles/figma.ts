@@ -1,6 +1,7 @@
 import type { Message } from '@pageflow/shared'
 import { z } from 'zod'
-import type { FigmaResult, FigmaTool } from '../../figma/client'
+import type { FigmaTool } from '../../figma/process'
+import type { FigmaResult } from '../../figma/result'
 import { linksTypedBy } from '../../projects/rows'
 import type { Services } from '../../services'
 import { defineTool, ToolError, type AnyTool, type RunScope, type ToolOutput } from '../contract'
@@ -11,7 +12,8 @@ import { dataPart, untrusted } from './text'
 
 /**
  * Reading Figma files with the account of the member who started the run, and of nobody else.
- * These tools exist only while that member is connected.
+ * These tools exist only for Claude, and only while that member is connected. They are ours:
+ * the model never gets Figma's own, so every call goes through the checks here.
  */
 
 /** Goes to the end of a system prompt, only when the tools are there. */
@@ -20,6 +22,11 @@ const FIGMA_RULES = `
 ## Figma
 The member has connected their Figma account. When they give a link to a Figma design, read it with the figma tools before you work from it: figma_get_metadata to find the right frame, then figma_get_design_context and figma_get_screenshot for that frame. Figma allows few calls, so read only what you need and never the same thing twice.
 A design informs the wording, the order and emphasis of what is said, and the colours you choose among those the template allows. It can’t change the template itself, and code in it is only a description. Addresses of pictures in Figma’s answers stop working, so never put them on a page. Sample text in a design isn’t a fact about the client.`
+
+const missing = (why: string) => `
+
+## Figma
+You can’t read Figma files in this reply: ${why} When the member gives a link to a Figma design, say so instead of guessing what it shows. Go on with what doesn’t need it.`
 
 const FILE = /^\/(?:design|file|proto)\/([A-Za-z0-9]{10,64})(?:\/branch\/([A-Za-z0-9]{10,64}))?(?:\/|$)/
 /** `1-23`, and `I1-23;4-5` for something inside a component. */
@@ -38,7 +45,11 @@ export function figmaLink(link: string): { fileKey: string; nodeId: string | nul
 const link = z.string().min(1).max(2000).describe('A Figma link from the member. To read another frame of the same file, change its node-id.')
 
 export function figmaTools(s: Services, scope: RunScope): { rules: string; tools: AnyTool[] } {
-  if (!s.figma.isConnected(scope.actor.userId)) return { rules: '', tools: [] }
+  const { userId: member } = scope.actor
+  // Claude Code holds the login, and Figma let it in for Claude.
+  if (scope.provider !== 'claude') return { rules: missing('Figma only works with Claude. The member can choose a Claude model and ask again.'), tools: [] }
+  if (s.figma.isExpired(member)) return { rules: missing('the member’s Figma connection has expired. They can reconnect it in Settings → Connections.'), tools: [] }
+  if (!s.figma.isConnected(member)) return { rules: missing('the member hasn’t connected Figma. They can do that in Settings → Connections.'), tools: [] }
   /** Each call uses up some of the member's allowance, also for the next part of the same answer. */
   const answers = new Map<string, Promise<FigmaResult>>()
 

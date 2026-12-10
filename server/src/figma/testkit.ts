@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { text } from 'node:stream/consumers'
-import { APP, call, cookieFor, cookieFrom, request, type TestContext } from '../../test/helpers'
+import { call, type TestContext } from '../../test/helpers'
 import type { Actor } from '../http/context'
+import type { Figma } from '.'
+import type { FigmaResult } from './result'
 
 /** Only for tests: Figma's sign-in and MCP server on this computer. It is as strict as the real one should be. */
 
@@ -35,11 +37,11 @@ export interface FakeFigma {
   close: () => Promise<void>
 }
 
-const tool = (name: string, args: string[], annotations?: object) => ({ name, inputSchema: { type: 'object', properties: Object.fromEntries(args.map((a) => [a, {}])) }, ...(annotations ? { annotations } : {}) })
+const tool = (name: string, annotations: object) => ({ name, inputSchema: { type: 'object', properties: {} }, annotations })
 
 export async function startFakeFigma(): Promise<FakeFigma> {
   let count = 0
-  const clients = new Map<string, string>([['own-app', 'own-secret-value'], ['workspace-app', 'workspace-secret-value']])
+  const clients = new Map<string, string>()
   const codes = new Map<string, Grant & { challenge: string; redirect: string }>()
   const server = createServer((req, res) => {
     void (async () => {
@@ -93,7 +95,8 @@ export async function startFakeFigma(): Promise<FakeFigma> {
     const reply = (result: unknown) => ({ body: { jsonrpc: '2.0', id, result } })
     if (method === 'initialize') return reply({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'Figma', version: '1' } })
     if (method === 'tools/list') return reply({ tools: fake.tools })
-    if (params.name === 'whoami') return reply({ content: [{ type: 'text', text: JSON.stringify({ email: who.account, handle: 'Someone' }) }] })
+    if (method !== 'tools/call') return { body: { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } } }
+    if (params.name === 'whoami') return reply({ content: [{ type: 'text', text: JSON.stringify({ whoami: { email: who.account, handle: 'Someone' } }) }] })
     fake.calls.push({ name: params.name, args: params.arguments, account: who.account })
     return reply(fake.result(params.name, params.arguments))
   }
@@ -130,8 +133,8 @@ export async function startFakeFigma(): Promise<FakeFigma> {
     intercept: () => null,
     result: (name) => ({ content: [{ type: 'text', text: `${name} says hello` }] }),
     tools: [
-      tool('whoami', []), tool('get_design_context', ['fileKey', 'nodeId']), tool('get_metadata', ['fileKey', 'nodeId'], { readOnlyHint: true }),
-      tool('get_screenshot', ['fileKey', 'nodeId', 'maxDimension']), tool('get_variable_defs', ['fileKey', 'nodeId']), tool('use_figma', ['fileKey', 'code'], { readOnlyHint: false }),
+      ...['whoami', 'get_design_context', 'get_metadata', 'get_screenshot', 'get_variable_defs', 'get_comments'].map((name) => tool(name, { readOnlyHint: true })),
+      tool('use_figma', { readOnlyHint: false, destructiveHint: true }),
     ],
     allow(authorizeUrl, account = 'designer@figma.test') {
       const q = new URL(authorizeUrl).searchParams
@@ -150,17 +153,38 @@ export async function startFakeFigma(): Promise<FakeFigma> {
   return fake
 }
 
-/** A member's browser on its way to Figma. `cookie` has the session and what the start added. */
-export async function toFigma(t: TestContext, as: Actor, client?: { id: string; secret: string }) {
-  const session = cookieFor(t, as)
-  const { url } = client ? await call(t, session, 'figma.connect', client) : await call(t, session, 'figma.connect')
-  const res = await request(t, url, { cookie: session })
-  return { session, start: res, figma: res.headers.get('location')!, cookie: `${session}; ${cookieFrom(res)}` }
-}
-export const comeBack = async (t: TestContext, to: URL, cookie: string) => (await request(t, to.href, { cookie })).headers.get('location')!.replace(`${APP}/settings/connections?figma=`, '')
-
+/** A member who allows access in Figma and pastes the address they end up at. */
 export async function connectFigma(t: TestContext, fake: FakeFigma, as: Actor, account?: string): Promise<void> {
-  const { figma, cookie } = await toFigma(t, as)
-  const outcome = await comeBack(t, fake.allow(figma, account), cookie)
-  if (outcome !== 'connected') throw new Error(`Figma: ${outcome}`)
+  const { url } = await call(t, as, 'figma.connect')
+  await call(t, as, 'figma.complete', fake.allow(url, account).href)
+}
+
+interface StubFigma {
+  connected: Set<string>
+  expired: Set<string>
+  calls: { userId: string; tool: string; args: Record<string, unknown> }[]
+  result: (tool: string) => Partial<FigmaResult>
+  figma: Figma
+}
+/** Figma without Claude Code, for tests about who may read what. */
+export function stubFigma(): StubFigma {
+  const off = () => Promise.reject(new Error('This Figma can’t do that.'))
+  const stub: StubFigma = {
+    connected: new Set(),
+    expired: new Set(),
+    calls: [],
+    result: () => ({ text: 'A design' }),
+    figma: {
+      get: off, connect: off, complete: off, cancel: () => undefined,
+      disconnect: ({ userId }) => void stub.connected.delete(userId),
+      forget: (userId) => void stub.connected.delete(userId),
+      isConnected: (userId) => stub.connected.has(userId),
+      isExpired: (userId) => stub.expired.has(userId),
+      read: (userId, tool, args) => {
+        stub.calls.push({ userId, tool, args })
+        return Promise.resolve({ text: '', images: [], isError: false, ...stub.result(tool) })
+      },
+    },
+  }
+  return stub
 }

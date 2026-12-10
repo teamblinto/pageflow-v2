@@ -40,6 +40,8 @@ export interface RunScope {
   /** Read again for every tool call, so a removed member or a lost role takes effect at once. It has the run's `signal`, so a service can check once more before it writes. */
   readonly actor: Actor
   readonly signal: AbortSignal
+  /** Whose model works on it. */
+  readonly provider: ProviderId
   /** Remembers something this chat created, so later changes to it need no confirmation. */
   created: (ref: AssetRef) => void
   progress: (progress: RunProgress) => void

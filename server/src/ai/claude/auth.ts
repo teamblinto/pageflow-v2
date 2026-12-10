@@ -8,7 +8,7 @@ import { run, start } from '../cli'
 import type { ConnectionState } from '../connection'
 import { childEnv } from '../env'
 import { hideSecrets } from '../secrets'
-import { CLAUDE_ENV } from './options'
+import { CLAUDE_ENV, NO_BROWSER } from './options'
 
 const LINK_WAIT_MS = 20_000
 const CODE_WAIT_MS = 60_000
@@ -95,9 +95,7 @@ export class ClaudeAuth {
 
   async start(): Promise<ClaudeSignIn> {
     this.cancel()
-    const env = await this.env({ token: false })
-    // The server has no browser, and on a computer the owner's is the right one.
-    env['BROWSER'] = process.platform === 'win32' ? 'none' : 'true'
+    const env = { ...(await this.env({ token: false })), ...NO_BROWSER }
     const child = start(this.o.path, ['auth', 'login', '--claudeai'], { env, cwd: this.#work() })
     const exited = new Promise<number | null>((resolve) => {
       child.on('error', () => resolve(null))

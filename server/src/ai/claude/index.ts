@@ -10,7 +10,7 @@ import { ConnectionState } from '../connection'
 import type { ProviderTurn, TurnInput } from '../contract'
 import { askClaude } from './account'
 import { ClaudeAuth } from './auth'
-import { bundledClaude } from './cli'
+import { claudePath } from './cli'
 import { FALLBACK } from './options'
 import { startClaudeTurn } from './turn'
 
@@ -23,7 +23,7 @@ const MAX_SLUG = 200
 export function createClaude(s: Core, proxy: EgressProxy): CliProvider {
   const { config, log } = s
   const { claudeConfigDir: configDir } = config.ai
-  const path = config.ai.claudePath ?? bundledClaude() ?? 'claude'
+  const path = claudePath(config)
   const state = new ConnectionState('claude', s, 'Claude')
   mkdirSync(configDir, { recursive: true, mode: 0o700 })
 

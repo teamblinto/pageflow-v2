@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
   // Template scripts run inside published pages, not in the app.
-  { ignores: ['**/dist', '**/node_modules', '**/playwright-report', '**/test-results', 'shared/templates/**/*.js'] },
+  { ignores: ['.pageflow', '**/dist', '**/node_modules', '**/playwright-report', '**/test-results', 'shared/templates/**/*.js'] },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

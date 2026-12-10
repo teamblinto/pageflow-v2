@@ -38,8 +38,6 @@ export interface Config {
   logLevel: LogLevel
   diskMinFreeBytes: number
   google: { clientId: string; clientSecret: string } | null
-  /** An app that Figma has approved. Without one, members bring their own or Pageflow tries to register itself. */
-  figma: { clientId: string; clientSecret: string } | null
   mail:
     | { kind: 'inbox'; port: number; host: string }
     | { kind: 'smtp'; host: string; port: number; secure: boolean; user: string | null; password: string | null; from: string }
@@ -102,11 +100,11 @@ function mail(env: NodeJS.ProcessEnv): Config['mail'] {
   return { kind: 'smtp', host, port, secure: port === 465, user: env['PAGEFLOW_SMTP_USER']?.trim() || null, password: secret(env, 'PAGEFLOW_SMTP_PASSWORD'), from }
 }
 
-function oauthClient(env: NodeJS.ProcessEnv, name: 'GOOGLE' | 'FIGMA', what: string): { clientId: string; clientSecret: string } | null {
-  const clientId = env[`PAGEFLOW_${name}_CLIENT_ID`]?.trim()
-  const clientSecret = secret(env, `PAGEFLOW_${name}_CLIENT_SECRET`)
+function google(env: NodeJS.ProcessEnv): Config['google'] {
+  const clientId = env['PAGEFLOW_GOOGLE_CLIENT_ID']?.trim()
+  const clientSecret = secret(env, 'PAGEFLOW_GOOGLE_CLIENT_SECRET')
   if (!clientId && !clientSecret) return null
-  if (!clientId || !clientSecret) throw new Error(`${what} needs both PAGEFLOW_${name}_CLIENT_ID and PAGEFLOW_${name}_CLIENT_SECRET_FILE.`)
+  if (!clientId || !clientSecret) throw new Error('Google sign-in needs both PAGEFLOW_GOOGLE_CLIENT_ID and PAGEFLOW_GOOGLE_CLIENT_SECRET_FILE.')
   return { clientId, clientSecret }
 }
 
@@ -144,8 +142,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secureCookies: secure,
     logLevel,
     diskMinFreeBytes: int(env, 'PAGEFLOW_DISK_MIN_FREE_MB', 1024) * 1024 * 1024,
-    google: oauthClient(env, 'GOOGLE', 'Google sign-in'),
-    figma: oauthClient(env, 'FIGMA', 'The Figma connection'),
+    google: google(env),
     mail: mail(env),
     renderer: { url: env['PAGEFLOW_RENDERER_URL']?.trim() || null, token: secret(env, 'PAGEFLOW_RENDERER_TOKEN'), chromiumPath: env['PAGEFLOW_CHROMIUM_PATH']?.trim() || null },
     ai: {

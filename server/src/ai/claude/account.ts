@@ -1,14 +1,11 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
-import { query, type SDKUserMessage, type SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import type { LimitWindow } from '@pageflow/shared'
 import type { Found } from '../catalog'
 import type { KnownModel } from '../contract'
 import { json, list, text, type Json } from '../json'
+import { openClaude } from './idle'
 
 const PROBE_MS = 60_000
 const USAGE_MS = 10_000
-const EXIT_MS = 3000
 
 /**
  * Asks Claude Code what the account offers and how much of it is used. The prompt never says
@@ -16,56 +13,22 @@ const EXIT_MS = 3000
  * Copyright (c) T3 Tools Inc.).
  */
 export async function askClaude(o: { claudePath: string; env: Record<string, string>; cwd: string; signal: AbortSignal }): Promise<Found> {
-  mkdirSync(o.cwd, { recursive: true })
   const stopped = Promise.withResolvers<never>()
   stopped.promise.catch(() => undefined)
   const stop = () => stopped.reject(new Error('Claude Code didn’t answer in time'))
   if (o.signal.aborted) throw new Error('The server is stopping')
   o.signal.addEventListener('abort', stop, { once: true })
   const timer = setTimeout(stop, PROBE_MS)
-  const ended = Promise.withResolvers<void>()
-  const exited = Promise.withResolvers<void>()
-  let child: ChildProcess | null = null
-  // eslint-disable-next-line require-yield -- it only keeps the input open
-  async function* nothing(): AsyncGenerator<SDKUserMessage> {
-    await ended.promise
-  }
   // The CLI counts usage as traffic it can do without. Telemetry and updates have switches of their own.
   const { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: _, ...env } = o.env
-  const running = query({
-    prompt: nothing(),
-    options: {
-      pathToClaudeCodeExecutable: o.claudePath,
-      env,
-      cwd: o.cwd,
-      tools: [],
-      strictMcpConfig: true,
-      settingSources: [],
-      skills: [],
-      plugins: [],
-      persistSession: false,
-      spawnClaudeCodeProcess: ({ command, args, cwd, env: childEnv, signal }: SpawnOptions) => {
-        const started = spawn(command, args, { cwd, env: childEnv, signal, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
-        started.on('error', () => started.pid === undefined && exited.resolve())
-        started.on('close', () => exited.resolve())
-        child = started
-        return started
-      },
-    },
-  })
+  const { running, close } = openClaude({ claudePath: o.claudePath, env, cwd: o.cwd })
   try {
     const { models, fast_mode_disabled_reason: noFast } = await Promise.race([running.initializationResult(), stopped.promise])
     return { models: claudeModels(models, !NO_FAST.has(noFast ?? '')), limits: await Promise.race([readLimits(running), stopped.promise]) }
   } finally {
     clearTimeout(timer)
     o.signal.removeEventListener('abort', stop)
-    ended.resolve()
-    running.close()
-    if (child) {
-      const killer = setTimeout(() => child?.kill('SIGKILL'), EXIT_MS)
-      await exited.promise
-      clearTimeout(killer)
-    }
+    await close()
   }
 }
 

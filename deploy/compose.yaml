@@ -75,13 +75,11 @@ services:
       PAGEFLOW_MAIL_FROM: ${PAGEFLOW_MAIL_FROM:-}
       PAGEFLOW_GOOGLE_CLIENT_ID: ${PAGEFLOW_GOOGLE_CLIENT_ID:-}
       PAGEFLOW_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google-client-secret
-      PAGEFLOW_FIGMA_CLIENT_ID: ${PAGEFLOW_FIGMA_CLIENT_ID:-}
-      PAGEFLOW_FIGMA_CLIENT_SECRET_FILE: /run/secrets/figma-client-secret
       PAGEFLOW_CODEX: ${PAGEFLOW_CODEX:-off}
       PAGEFLOW_MAX_RUNS: ${PAGEFLOW_MAX_RUNS:-}
       PAGEFLOW_LOG_LEVEL: ${PAGEFLOW_LOG_LEVEL:-}
       PAGEFLOW_DISK_MIN_FREE_MB: ${PAGEFLOW_DISK_MIN_FREE_MB:-}
-    secrets: [renderer-token, smtp-password, google-client-secret, figma-client-secret]
+    secrets: [renderer-token, smtp-password, google-client-secret]
     ports:
       # The local inbox. Never for anyone but this machine. With SMTP nothing listens here.
       - "127.0.0.1:${PAGEFLOW_INBOX_PORT:-4325}:4325"
@@ -148,4 +146,3 @@ secrets:
   renderer-token: { file: ./secrets/renderer-token }
   smtp-password: { file: ./secrets/smtp-password }
   google-client-secret: { file: ./secrets/google-client-secret }
-  figma-client-secret: { file: ./secrets/figma-client-secret }

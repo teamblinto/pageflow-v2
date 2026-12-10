@@ -124,7 +124,9 @@ export const rpc = {
   'ai.disconnect': def('reauth', args(id)),
 
   'figma.get': def('member', none),
-  'figma.connect': def('member', args(z.strictObject({ id: line(200), secret: line(500) }).optional()), 'auth'),
+  'figma.connect': def('member', none, 'auth'),
+  'figma.complete': def('member', args(line(4000)), 'auth'),
+  'figma.cancel': def('member', none),
   'figma.disconnect': def('member', none),
 
   'forms.list': def('member', none),

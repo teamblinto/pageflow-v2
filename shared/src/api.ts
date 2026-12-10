@@ -103,8 +103,12 @@ export interface ApiClient {
   }
   figma: {
     get: () => Promise<FigmaConnection>
-    /** Where the browser goes next: on to Figma, where the member allows access, and back to `/settings/connections`. `client` is for an app of their own that Figma has approved. */
-    connect: (client?: { id: string; secret: string }) => Promise<{ url: string }>
+    /** Figma's sign-in page, for a new tab. Good for 5 minutes. On the server's own computer that is all: the connection changes by itself. */
+    connect: () => Promise<{ url: string }>
+    /** Anywhere else, Figma sends the browser to an address on `localhost` that can't open. The member pastes it here. */
+    complete: (address: string) => Promise<FigmaConnection>
+    /** Ends a sign-in that isn't finished. */
+    cancel: () => Promise<void>
     disconnect: () => Promise<void>
   }
   forms: {

@@ -148,18 +148,6 @@
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
-.notes code {
-  font-family: var(--mono);
-  font-size: var(--text-sm);
-}
-.disclosure summary {
-  width: fit-content;
-  font-weight: 550;
-  cursor: pointer;
-}
-.disclosure .notes {
-  margin-block: var(--s3) var(--s5);
-}
 
 .table {
   width: 100%;

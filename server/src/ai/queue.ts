@@ -73,6 +73,8 @@ interface Job {
   reply: Reply
   abort: AbortController
   deadline: Deadline
+  /** Empty until the work starts. */
+  provider: ProviderId
   turn: ProviderTurn | null
   killer: NodeJS.Timeout | undefined
   question: { resolve: (answer: Answer) => void; timer: NodeJS.Timeout } | null
@@ -223,6 +225,7 @@ export class RunQueue {
           this.#settle(runId, 'failed', why === 'wall' ? failure('The reply took too long, so it was stopped.') : silent())
         }),
       ),
+      provider: '',
       turn: null,
       killer: undefined,
       question: null,
@@ -265,6 +268,7 @@ export class RunQueue {
     const profile = profiles[thread.kind]
     // The plan may have run out while the run was in the queue.
     const { provider, modelId: model, effort, fast } = providers.choose(this.#actor(run), run)
+    job.provider = provider.id
     const { message, continued } = store.request(run)
     const request = message?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') ?? ''
     const scope = this.#scope(job)
@@ -403,6 +407,7 @@ export class RunQueue {
         return actor()
       },
       signal: job.abort.signal,
+      provider: job.provider,
       created: (ref) => this.o.store.addRef(thread.id, ref, 'created'),
       progress: (p) => {
         deadline.beat()

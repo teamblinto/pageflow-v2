@@ -19,6 +19,7 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'ai.saveClaudeToken': ['ai'],
   'ai.pollCodexSignIn': ['ai'],
   'ai.disconnect': ['ai'],
+  'figma.complete': ['figma'],
   'figma.disconnect': ['figma'],
 
   'forms.create': ['forms'],

@@ -44,7 +44,7 @@ One team on one server doesn't need Postgres, Redis, a broker, object storage or
 | `page` (in `shared/`) | `render(template, content)` and conformance check | New; same one-renderer idea |
 | `media` | Upload checks, image re-encoding, storage | Port |
 | `ai` | Queue, adapters, model catalog, tool registry, mode profiles | Port and adapt |
-| `figma` | Each member's own Figma sign-in and MCP client | New |
+| `figma` | Each member's own Figma account, through Claude Code | New |
 | `preview` | Signed preview URLs, screenshots, page checks | New; Chromium driver adapted |
 | `publishing` | Page links, visibility, published versions, share links | New |
 | `ops` | Health, watchdog, backup, admin CLI | Port |
@@ -142,14 +142,14 @@ The server pauses the call and shows the exact action and target. Approval cover
 
 Token counts, context and limits are only what was reported. Missing numbers are null and shown as not reported, never as 0.
 
-**Figma.** `server/src/figma` is an MCP client for `https://mcp.figma.com/mcp`.
+**Figma.** Claude Code connects to `https://mcp.figma.com/mcp`, signs in and keeps the login. Figma has approved Claude Code, so Pageflow needs no Figma app and never sees a token.
 
-- **Sign-in:** OAuth with discovery, PKCE (S256), state, a resource indicator and an issuer check, tied to one member, session and signed cookie.
-- **Credentials:** one file per member, `<home>/figma/<userId>.json` (0600, which has no effect on Windows), never in the database, backups, logs or a conversation.
-- **Requests** go only to figma.com over https, follow no redirects, and have time and size limits. Calls at the same time share one token refresh. A refused refresh means `expired`; a network failure doesn't.
-- **Disconnecting** or removing a member deletes the file first and then tries to revoke the login. A refresh or sign-in still on its way can't bring it back.
-- **Access:** runs get four read-only tools, only while the member who started the run is connected, and only for files that member linked to. Links in a project's request count only for whoever typed them, not for whoever presses Build. Results are marked as untrusted data.
-- **Known cost:** Codex fixes a conversation's tools at its start. When connected and unconnected members take turns in one project, it starts a new session from the transcript.
+- **One folder and process per member.** `<home>/figma/<userId>` is that member's own `CLAUDE_CONFIG_DIR` and holds only their Figma login. The process on it has no Claude login and no prompt, so no model runs in it, and the proxy lets it reach only figma.com. It ends after 5 idle minutes. The workspace's Claude login stays in its own folder.
+- **Sign-in:** the SDK returns Figma's sign-in link. Figma then sends the browser to `http://localhost:<port>/callback`. On the server's own computer Claude Code receives that itself; anywhere else the page can't open and the member pastes its address. Only an address with the `state` of that member's own sign-in is passed on. Claude Code waits 5 minutes.
+- **Access:** the model never gets Figma's server or tools, so a run still stops at any MCP server but ours. It gets four tools of ours, only with Claude and only while the member who started the run is connected. For each call the server checks that this member linked to the file, then asks their process for one of four tools, which Figma must also mark as read-only. Links in a project's request count only for whoever typed them, not for whoever presses Build. Results are marked as untrusted data.
+- **Renewing** is Claude Code's job. A member's calls go one after another, because calls at the same time made it use one refresh token twice. When Claude Code can't renew the login, the connection is `expired`. A Figma that can't be reached leaves it connected, but a failure of only Figma's token service looks like a refusal.
+- **Disconnecting** or removing a member takes effect at once. Claude Code then signs out, which revokes the login at Figma, and the folder is deleted. The next start finishes what a stop interrupted.
+- **Known risk:** the sign-in and direct tool calls are in the Agent SDK but not in its public types, because `claude mcp login` needs a terminal. `figma/process.ts` checks that they exist, and `figma.test.ts` runs the bundled Claude Code against a Figma of its own. Run it after every SDK update.
 
 Accepted risk (owner decision): provider terms restrict sharing a personal plan with other users, so a provider could limit or block the account. The rest of the app works without AI.
 

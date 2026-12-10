@@ -1,107 +1,90 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { discoverOAuthServerInfo, exchangeAuthorization, refreshAuthorization, registerClient, startAuthorization } from '@modelcontextprotocol/sdk/client/auth.js'
-import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { InvalidClientError, InvalidGrantError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
-import type { AuthorizationServerMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { ApiError, type FigmaConnection, type Id } from '@pageflow/shared'
+import { claudePath } from '../ai/claude/cli'
+import { CLAUDE_ENV, NO_BROWSER } from '../ai/claude/options'
+import { childEnv } from '../ai/env'
+import { createPolicy, EgressProxy } from '../egress'
 import { invalid } from '../http/errors'
 import type { Api, Services } from '../services'
-import { MINUTE, nowIso, randomToken, safeEqual } from '../util'
-import { createFigmaClient, reason, type FigmaResult, type FigmaTool } from './client'
+import { MINUTE, nowIso, safeEqual } from '../util'
+import { CALL_MS, openFigma, type FigmaProcess, type FigmaTool } from './process'
+import { accountIn, isFigma, toResult, type FigmaResult } from './result'
 
 /**
- * Each member's own Figma account, through Figma's MCP server. The login is a file that only the
- * server can read, beside the AI logins: never in the database, a backup, a log or a conversation.
+ * Each member's own Figma account. Claude Code connects to Figma's MCP server, signs in and keeps
+ * the login. Every member has a folder of their own for that, `<home>/figma/<userId>`, and a
+ * process that only knows this folder, so nobody's run can reach somebody else's login.
  */
 
-export const FIGMA_CALLBACK = '/api/figma/callback'
-export const FLOW_MS = 10 * MINUTE
-/** A token is renewed this long before it ends. */
-const EARLY_MS = MINUTE
-
-/** `?figma=` on the settings page. */
-export type FigmaOutcome = 'connected' | 'cancelled' | 'expired' | 'failed'
+const FIGMA = 'https://mcp.figma.com/mcp'
+/** As long as Claude Code waits. */
+const SIGN_IN_MS = 5 * MINUTE
+const WATCH_MS = 1000
+/** Longer than any call, so a process never ends during one. */
+const IDLE_MS = 5 * MINUTE
 
 export interface Figma extends Api<'figma'> {
-  /** The sign-in this member started, from now on tied to one session. Null when there is none. */
-  begin: (userId: Id, session: string) => { url: string; state: string } | null
-  /** The way back from Figma. `state` comes from the browser's cookie, `query` from the address. */
-  finish: (userId: Id, session: string, state: string, query: Record<string, string>) => Promise<FigmaOutcome>
   isConnected: (userId: Id) => boolean
+  /** The login was there and stopped working. */
+  isExpired: (userId: Id) => boolean
   /** One of Figma's reading tools, as this member. Throws an `ApiError` that says what to do. */
   read: (userId: Id, tool: FigmaTool, args: Record<string, unknown>, signal: AbortSignal) => Promise<FigmaResult>
   /** Deletes the login of someone who isn't a member any more. */
   forget: (userId: Id) => void
 }
 
-interface OAuthClient {
-  client_id: string
-  client_secret?: string
-  token_endpoint_auth_method?: string
-}
-type Server = AuthorizationServerMetadata & {
-  revocation_endpoint?: string
-  revocation_endpoint_auth_methods_supported?: string[]
-  /** RFC 9207. */
-  authorization_response_iss_parameter_supported?: boolean
-}
-interface Tokens {
-  access: string
-  refresh: string | null
-  /** Milliseconds. Null when Figma didn't say. */
-  expiresAt: number | null
-}
-/** The file. */
+/** `connection.json`. The login itself is Claude Code's business. */
 interface Login {
   account: string | null
   connectedAt: string
   expired: boolean
-  /** Null: the workspace's app, from the settings. */
-  client: OAuthClient | null
-  server: Server
-  tokens: Tokens
 }
-/** Only in memory, because it can contain a secret. After a restart the member starts again. */
-interface Flow {
+interface SignIn {
+  process: FigmaProcess
   state: string
-  url: string
-  verifier: string
-  client: OAuthClient | null
-  server: Server
-  session: string | null
-  used: boolean
+  timer: NodeJS.Timeout
+  finishing: Promise<void> | null
+}
+interface Running {
+  process: Promise<FigmaProcess>
+  idle?: NodeJS.Timeout
 }
 
-const NOT_APPROVED = 'Figma only lets in apps it has approved, and it hasn’t approved this one. If you have an approved Figma app, enter its client ID and secret. Otherwise the owner can ask Figma for access.'
 const problem = {
   disconnected: () => new ApiError('forbidden', 'Figma isn’t connected. The member can connect it in Settings → Connections.'),
   expired: () => new ApiError('expired', 'The Figma connection has expired. The member can reconnect it in Settings → Connections.'),
   limit: () => new ApiError('rate_limited', 'Figma’s limit for this account is reached. It depends on the member’s Figma plan and seat. Try again later.'),
   access: () => new ApiError('forbidden', 'Figma didn’t allow this. The member’s Figma account may not be able to open the file, or the file or frame doesn’t exist.'),
   unreachable: () => new ApiError('network', 'Figma can’t be reached right now. Try again in a moment.'),
+  over: () => new ApiError('expired', 'This sign-in has ended. Start again.'),
+  failed: () => new ApiError('network', 'Figma didn’t complete the sign-in. Start again.'),
 }
 const LIMIT = /rate.?limit|too many requests|limit (?:was |has been )?(?:reached|exceeded)|(?:reached|exceeded|hit) .{0,60}limit/i
-const NO_ACCESS = /\b(?:403|404)\b|permission|forbidden|not found|(?:no|have|without|denied) access|access denied|could(?: not|n.t) be accessed/i
-
-const toTokens = (t: OAuthTokens): Tokens => ({ access: t.access_token, refresh: t.refresh_token ?? null, expiresAt: t.expires_in === undefined ? null : Date.now() + t.expires_in * 1000 })
-const sameUrl = (a: string | undefined, b: string | URL) => a !== undefined && URL.parse(a)?.href === URL.parse(b)?.href
-const isRefusedLogin = (e: unknown) => e instanceof StreamableHTTPError && e.code === 401
+const NO_ACCESS = /\b(?:403|404)\b|permission|forbidden|not found|(?:no|have|without|denied) access|access denied|could(?: not|n.t) (?:be )?access/i
+const refusal = (said: string) => (LIMIT.test(said) ? problem.limit() : NO_ACCESS.test(said) ? problem.access() : null)
 
 /** `url` is only for tests, which bring their own Figma. */
-export function createFigma(s: Services, { url = 'https://mcp.figma.com/mcp' } = {}): Figma {
+export function createFigma(s: Services, { url = FIGMA } = {}): Figma {
   const { config, log, bus, audit } = s
-  const figma = createFigmaClient({ url, version: config.version })
-  const dir = join(config.homeDir, 'figma')
-  const redirectUrl = config.app.origin + FIGMA_CALLBACK
+  const root = join(config.homeDir, 'figma')
+  const proxy = new EgressProxy({ policy: createPolicy(config), log })
   /** The object stands for the connection: after a wait, another one here means that it was replaced or removed. */
   const logins = new Map<Id, Login | null>()
-  const flows = new Map<Id, Flow>()
-  const refreshing = new WeakMap<Login, Promise<string>>()
+  const signIns = new Map<Id, SignIn>()
+  /** One per member, because two would renew the same login at the same time. */
+  const processes = new Map<Id, Running>()
+  /** Processes that are ending and folders that are being deleted. The next process waits for that. */
+  const ending = new Map<Id, Promise<void>>()
+  /** The last call of each member. Calls at the same time would make Claude Code renew the login twice with the same token. */
+  const calls = new Map<Id, Promise<unknown>>()
+  let stopped = false
 
-  // ── The file ──────────────────────────────────────────────────────────────
+  // ── What we remember ──────────────────────────────────────────────────────
 
-  const fileOf = (userId: Id) => join(dir, `${userId}.json`)
+  const folder = (userId: Id) => join(root, userId)
+  const fileOf = (userId: Id) => join(folder(userId), 'connection.json')
   function load(userId: Id): Login | null {
     const known = logins.get(userId)
     if (known !== undefined) return known
@@ -109,264 +92,269 @@ export function createFigma(s: Services, { url = 'https://mcp.figma.com/mcp' } =
     try {
       login = JSON.parse(readFileSync(fileOf(userId), 'utf8')) as Login
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('a Figma login can’t be read', { userId })
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('a Figma connection can’t be read', { userId })
     }
     logins.set(userId, login)
     return login
   }
   function save(userId: Id, login: Login): void {
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
     writeFileSync(`${fileOf(userId)}.new`, JSON.stringify(login), { mode: 0o600 })
     renameSync(`${fileOf(userId)}.new`, fileOf(userId))
     logins.set(userId, login)
     bus.change('figma', null, userId)
   }
-  /** Also ends a sign-in or a refresh that is on its way: neither finds its object here any more. */
-  function remove(userId: Id): Login | null {
-    const login = load(userId)
-    flows.delete(userId)
-    logins.set(userId, null)
-    for (const file of [fileOf(userId), `${fileOf(userId)}.new`]) rmSync(file, { force: true })
-    bus.change('figma', null, userId)
-    // Nobody waits for this. Figma may be slow or away, and here the login is gone already.
-    if (login && !login.expired) void revoke(login, login.tokens)
-    return login
-  }
-
-  // ── OAuth ─────────────────────────────────────────────────────────────────
-
-  const clientOf = (client: OAuthClient | null): OAuthClient | null => client ?? (config.figma && { client_id: config.figma.clientId, client_secret: config.figma.clientSecret })
-
-  async function discover(): Promise<{ server: Server; scope: string | undefined }> {
-    const { authorizationServerUrl, authorizationServerMetadata: server, resourceMetadata } = await discoverOAuthServerInfo(figma.endpoint, { fetchFn: figma.oauthFetch() })
-    // Otherwise one server could get the codes and tokens that are meant for another.
-    if (!server || !sameUrl(resourceMetadata?.resource, figma.endpoint) || !sameUrl(server.issuer, authorizationServerUrl) || !figma.allowed(server.authorization_endpoint)) throw new TypeError('Figma’s metadata doesn’t fit together.')
-    return { server, scope: (resourceMetadata?.scopes_supported ?? server.scopes_supported)?.join(' ') }
-  }
-
-  async function register(server: Server, scope: string | undefined): Promise<OAuthClient> {
-    if (!server.registration_endpoint) throw new ApiError('forbidden', NOT_APPROVED)
-    const methods = server.token_endpoint_auth_methods_supported ?? ['client_secret_basic']
-    const send = figma.oauthFetch()
-    const made = await registerClient(server.issuer, {
-      metadata: server,
-      ...(scope ? { scope } : {}),
-      clientMetadata: {
-        client_name: 'Pageflow',
-        redirect_uris: [redirectUrl],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        token_endpoint_auth_method: ['client_secret_basic', 'client_secret_post'].find((m) => methods.includes(m)) ?? 'none',
-      },
-      fetchFn: async (to, init) => {
-        const res = await send(to, init)
-        if (res.status !== 401 && res.status !== 403) return res
-        await res.body?.cancel()
-        throw new ApiError('forbidden', NOT_APPROVED)
-      },
-    })
-    return { client_id: made.client_id, ...(made.client_secret ? { client_secret: made.client_secret } : {}), ...(made.token_endpoint_auth_method ? { token_endpoint_auth_method: made.token_endpoint_auth_method } : {}) }
-  }
-
-  /** Never throws. When it fails, the tokens still end by themselves. */
-  async function revoke(login: Pick<Login, 'client' | 'server'>, tokens: Tokens): Promise<void> {
-    const client = clientOf(login.client)
-    const { revocation_endpoint: to, revocation_endpoint_auth_methods_supported: methods, token_endpoint_auth_methods_supported: tokenMethods } = login.server
-    if (!client || !to) return
-    const { client_id: id, client_secret: secret } = client
-    const inBody = !secret || (methods ?? tokenMethods ?? []).includes('client_secret_post')
-    try {
-      for (const [hint, token] of [['refresh_token', tokens.refresh], ['access_token', tokens.access]] as const) {
-        if (!token) continue
-        const body = new URLSearchParams({ token, token_type_hint: hint, ...(inBody ? { client_id: id, ...(secret ? { client_secret: secret } : {}) } : {}) })
-        const headers: Record<string, string> = inBody ? {} : { authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}` }
-        const res = await figma.oauthFetch()(to, { method: 'POST', headers, body })
-        await res.body?.cancel()
-        if (!res.ok) log.warn('Figma didn’t revoke a login', { status: res.status })
-      }
-    } catch (e) {
-      log.warn('a Figma login couldn’t be revoked', { reason: reason(e) })
-    }
-  }
-
-  function expire(userId: Id, login: Login): void {
-    if (logins.get(userId) !== login) return
-    login.expired = true
-    save(userId, login)
-  }
-
-  async function refresh(userId: Id, login: Login): Promise<string> {
-    const client = clientOf(login.client)
-    if (!client || !login.tokens.refresh) {
-      expire(userId, login)
-      throw problem.expired()
-    }
-    let next: Tokens
-    try {
-      // Not tied to the run that needs it: Figma may already have replaced the old token when the run is stopped.
-      next = toTokens(await refreshAuthorization(login.server.issuer, { metadata: login.server, clientInformation: client, refreshToken: login.tokens.refresh, resource: figma.endpoint, fetchFn: figma.oauthFetch() }))
-    } catch (e) {
-      if (logins.get(userId) !== login) throw problem.disconnected()
-      log.warn('a Figma login couldn’t be renewed', { userId, reason: reason(e) })
-      const refusedClient = e instanceof InvalidClientError || e instanceof UnauthorizedClientError
-      if (!refusedClient && !(e instanceof InvalidGrantError)) throw problem.unreachable()
-      // Reconnecting uses the same app again, which would fail forever with one that Figma refuses.
-      if (refusedClient) login.client = null
-      expire(userId, login)
-      throw problem.expired()
-    }
-    if (logins.get(userId) !== login) {
-      void revoke(login, next)
-      throw problem.disconnected()
-    }
-    login.tokens = next
-    save(userId, login)
-    return next.access
-  }
-
-  /** A token that should work. `refused` is one that Figma just didn't accept. Calls at the same time share one refresh. */
-  async function accessToken(userId: Id, login: Login, refused: string | null = null): Promise<string> {
-    const { access, expiresAt } = login.tokens
-    if (access !== refused && (expiresAt === null || expiresAt - EARLY_MS > Date.now())) return access
-    let running = refreshing.get(login)
-    if (!running) {
-      running = refresh(userId, login).finally(() => refreshing.delete(login))
-      refreshing.set(login, running)
-    }
-    return running
-  }
-
   const view = (login: Login | null): FigmaConnection =>
     login ? { status: login.expired ? 'expired' : 'connected', account: login.account, connectedAt: login.connectedAt } : { status: 'disconnected', account: null, connectedAt: null }
 
-  // The server can stop while a member is removed, and a database can be replaced by another one.
+  // ── Processes ─────────────────────────────────────────────────────────────
+
+  async function open(userId: Id): Promise<FigmaProcess> {
+    const configDir = join(folder(userId), 'claude')
+    mkdirSync(configDir, { recursive: true, mode: 0o700 })
+    const env = childEnv({ home: join(configDir, 'home'), proxyUrl: await proxy.urlFor('figma', ['figma.com']), set: { ...CLAUDE_ENV, ...NO_BROWSER, CLAUDE_CONFIG_DIR: configDir } })
+    // The proxy has no way to this computer, where the Figma of a test is.
+    if (url !== FIGMA) env['NO_PROXY'] = env['no_proxy'] = '127.0.0.1'
+    return openFigma({ claudePath: claudePath(config), env, cwd: join(folder(userId), 'work'), url })
+  }
+  function next(userId: Id, work: () => Promise<void>): Promise<void> {
+    const done: Promise<void> = (ending.get(userId) ?? Promise.resolve())
+      .then(work)
+      .catch(() => log.warn('a Figma folder couldn’t be cleaned up', { userId }))
+      .finally(() => {
+        if (ending.get(userId) === done) ending.delete(userId)
+      })
+    ending.set(userId, done)
+    return done
+  }
+  /** From now on nobody gets this process. */
+  function take(userId: Id): Promise<FigmaProcess | null> {
+    const running = processes.get(userId)
+    processes.delete(userId)
+    clearTimeout(running?.idle)
+    return running?.process.catch(() => null) ?? Promise.resolve(null)
+  }
+  function close(userId: Id): Promise<void> {
+    const process = take(userId)
+    return next(userId, async () => (await process)?.close())
+  }
+  function rest(userId: Id, running: Running): void {
+    clearTimeout(running.idle)
+    running.idle = setTimeout(() => {
+      if (processes.get(userId) !== running) return
+      if (signIns.has(userId)) rest(userId, running)
+      else void close(userId)
+    }, IDLE_MS).unref()
+  }
+  async function processOf(userId: Id): Promise<FigmaProcess> {
+    while (ending.has(userId)) await ending.get(userId)
+    if (stopped || !s.users.find(userId)) throw new Error('Nobody needs this any more')
+    let running = processes.get(userId)
+    if (!running) {
+      const made: Running = { process: open(userId) }
+      const gone = () => {
+        if (processes.get(userId) === made) void close(userId)
+      }
+      made.process.then((p) => p.exited).then(gone, gone)
+      processes.set(userId, made)
+      running = made
+    }
+    rest(userId, running)
+    return running.process
+  }
+
+  /** Nothing uses the login from now on. Signing out at Figma and deleting the folder take a moment, and nobody waits for them. */
+  function remove(userId: Id): void {
+    const finishing = signIns.get(userId)?.finishing
+    endSignIn(userId)
+    logins.set(userId, null)
+    const running = take(userId)
+    if (existsSync(folder(userId))) {
+      rmSync(fileOf(userId), { force: true })
+      void next(userId, async () => {
+        // A login that arrives now would stay valid at Figma.
+        await finishing?.catch(() => undefined)
+        const process = (await running) ?? (await open(userId).catch(() => null))
+        await process?.signOut().catch(() => log.warn('Claude Code couldn’t sign out of Figma', { userId }))
+        await process?.close()
+        await rm(folder(userId), { recursive: true, force: true, maxRetries: 5 })
+      })
+    }
+    bus.change('figma', null, userId)
+  }
+
+  // The server can stop while a login is being deleted, and a database can be replaced by another one.
   s.lifecycle.onStart('figma logins', () => {
-    if (!existsSync(dir)) return
-    for (const file of readdirSync(dir)) if (!file.endsWith('.json') || !s.users.find(file.slice(0, -5))) rmSync(join(dir, file), { force: true })
+    if (!existsSync(root)) return
+    for (const name of readdirSync(root)) {
+      // Pageflow once kept the logins itself, in files.
+      if (!statSync(join(root, name)).isDirectory()) rmSync(join(root, name), { force: true })
+      else if (!s.users.find(name) || !load(name)) remove(name)
+    }
+  })
+  s.lifecycle.onStop('figma', async () => {
+    stopped = true
+    for (const userId of signIns.keys()) endSignIn(userId)
+    for (const userId of processes.keys()) void close(userId)
+    await Promise.all(ending.values())
+    await proxy.stop()
   })
 
-  /** Null: the code was accepted, but the login that came with it doesn't work. */
-  async function signIn(flow: Flow, code: string): Promise<Login | null> {
-    const tokens = toTokens(
-      await exchangeAuthorization(flow.server.issuer, {
-        metadata: flow.server, clientInformation: clientOf(flow.client)!, authorizationCode: code, codeVerifier: flow.verifier, redirectUri: redirectUrl, resource: figma.endpoint, fetchFn: figma.oauthFetch(),
-      }),
-    )
-    const login: Login = { account: null, connectedAt: nowIso(), expired: false, client: flow.client, server: flow.server, tokens }
-    try {
-      login.account = (await figma.account(tokens.access))?.slice(0, 200) ?? null
-    } catch (e) {
-      log.warn('Figma didn’t say whose account it is', { reason: reason(e) })
-      // Anything else can be a bad moment, and the name isn't needed.
-      if (e instanceof StreamableHTTPError && (e.code === 401 || e.code === 403)) {
-        void revoke(login, tokens)
-        return null
+  // ── Signing in ────────────────────────────────────────────────────────────
+
+  function endSignIn(userId: Id): void {
+    clearTimeout(signIns.get(userId)?.timer)
+    signIns.delete(userId)
+  }
+  /** Also ends Claude Code's part. What was there before stays. */
+  function cancel(userId: Id): void {
+    if (!signIns.has(userId)) return
+    if (!load(userId)) return remove(userId)
+    endSignIn(userId)
+    void close(userId)
+  }
+  /** Claude Code has a login. Whoever disconnects or cancels meanwhile doesn't get it: `remove` signs it out. */
+  async function finish(userId: Id, signIn: SignIn): Promise<void> {
+    let now = await signIn.process.look()
+    if (now.status !== 'connected') now = await signIn.process.reconnect()
+    if (now.status !== 'connected') throw problem.failed()
+    // The name is only for the member to see.
+    const account = await signIn.process.whoami().then((answer) => (answer.isError ? null : accountIn(answer.content)), () => null)
+    if (signIns.get(userId) !== signIn) throw problem.over()
+    endSignIn(userId)
+    save(userId, { account, connectedAt: nowIso(), expired: false })
+    audit.record(userId, 'figma.connected')
+  }
+  /** On this computer the browser comes back to Claude Code directly. */
+  async function watch(userId: Id, signIn: SignIn): Promise<void> {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, WATCH_MS).unref())
+      if (signIns.get(userId) !== signIn || signIn.finishing) return
+      const { status } = await signIn.process.look()
+      if (signIns.get(userId) !== signIn || signIn.finishing) return
+      if (status === 'connected') return (signIn.finishing = finish(userId, signIn))
+    }
+  }
+
+  // ── Reading ───────────────────────────────────────────────────────────────
+
+  function expire(userId: Id, login: Login): ApiError {
+    if (logins.get(userId) !== login) return problem.disconnected()
+    login.expired = true
+    save(userId, login)
+    void close(userId)
+    return problem.expired()
+  }
+  function inTurn<T>(userId: Id, work: () => Promise<T>): Promise<T> {
+    const mine = (calls.get(userId) ?? Promise.resolve()).then(work)
+    const settled = mine.then(() => undefined, () => undefined)
+    calls.set(userId, settled)
+    return mine
+  }
+  async function ask(userId: Id, login: Login, tool: FigmaTool, args: Record<string, unknown>, signal: AbortSignal) {
+    // It may have waited for other calls.
+    signal.throwIfAborted()
+    if (logins.get(userId) !== login) throw problem.disconnected()
+    if (login.expired) throw problem.expired()
+    const process = await processOf(userId)
+    for (let again = false; ; again = true) {
+      let now: Awaited<ReturnType<FigmaProcess['reconnect']>> = await process.look()
+      if (now.status !== 'connected') now = await process.reconnect()
+      if (now.status !== 'connected') throw now.unreachable ? problem.unreachable() : expire(userId, login)
+      if (!now.tools?.some((t) => t.name === tool && t.annotations?.readOnly === true)) throw new ApiError('not_found', 'Figma doesn’t offer this any more.')
+      try {
+        return await process.call(tool, args)
+      } catch (e) {
+        // Claude Code renews the login by itself. When that fails, connecting again shows whether it is gone.
+        if (again || (await process.look()).status !== 'needs-auth') throw e
       }
     }
-    return login
   }
 
   return {
-    get: (actor) => view(load(actor.userId)),
+    get: ({ userId }) => view(load(userId)),
 
-    async connect({ userId }, input) {
-      const own = input && { client_id: input.id.trim(), client_secret: input.secret.trim() }
-      if (own && !own.client_id) throw invalid({ id: 'Enter the client ID.' })
-      if (own && !own.client_secret) throw invalid({ secret: 'Enter the client secret.' })
+    async connect({ userId }) {
+      if (view(load(userId)).status === 'connected') throw new ApiError('conflict', 'Figma is already connected.')
+      cancel(userId)
       try {
-        const { server, scope } = await discover()
-        // When reconnecting, the app that worked before.
-        let client: OAuthClient | null = own ?? load(userId)?.client ?? null
-        if (!clientOf(client)) client = await register(server, scope)
-        const state = randomToken()
-        const { authorizationUrl, codeVerifier } = await startAuthorization(server.issuer, { metadata: server, clientInformation: clientOf(client)!, redirectUrl, state, resource: figma.endpoint, ...(scope ? { scope } : {}) })
-        const flow: Flow = { state, url: authorizationUrl.href, verifier: codeVerifier, client, server, session: null, used: false }
-        flows.set(userId, flow)
-        setTimeout(() => {
-          if (flows.get(userId) === flow) flows.delete(userId)
-        }, FLOW_MS).unref()
-      } catch (e) {
-        if (e instanceof ApiError) throw e
-        log.warn('a Figma sign-in couldn’t start', { reason: reason(e) })
+        const process = await processOf(userId)
+        // An expired login can work again after a moment in which Figma was away. Claude Code would use it and offer no sign-in.
+        if (load(userId)) {
+          await process.look()
+          await process.signOut()
+        }
+        const address = await process.signIn()
+        if (!isFigma(address, url)) throw new Error('This isn’t Figma’s sign-in page')
+        const signIn: SignIn = { process, state: new URL(address).searchParams.get('state') ?? '', timer: setTimeout(() => cancel(userId), SIGN_IN_MS).unref(), finishing: null }
+        endSignIn(userId)
+        signIns.set(userId, signIn)
+        watch(userId, signIn).catch(() => {
+          if (signIns.get(userId) === signIn) cancel(userId)
+        })
+        return { url: address }
+      } catch {
+        log.warn('a Figma sign-in couldn’t start', { userId })
         throw problem.unreachable()
       }
-      // Our own address first. It gives this browser the cookie it needs to finish.
-      return { url: `${config.app.origin}/api/figma/start` }
     },
+
+    async complete({ userId }, address) {
+      const signIn = signIns.get(userId)
+      // It may have finished by itself while the member was copying.
+      if (!signIn) {
+        const now = view(load(userId))
+        if (now.status === 'connected') return now
+        throw problem.over()
+      }
+      const query = URL.parse(address.trim())?.searchParams
+      if (!query?.get('state')) throw invalid({ address: 'Copy the whole address of the last page. It starts with http://localhost.' })
+      if (!signIn.state || !safeEqual(query.get('state')!, signIn.state)) throw invalid({ address: 'This address is from another sign-in. Use the page that this one opened.' })
+      if (query.get('error') === 'access_denied') {
+        cancel(userId)
+        throw new ApiError('expired', 'You didn’t allow access in Figma. Start again if that was a mistake.')
+      }
+      signIn.finishing ??= signIn.process.submit(address.trim()).then(() => finish(userId, signIn))
+      try {
+        await signIn.finishing
+      } catch (e) {
+        if (signIns.get(userId) === signIn) cancel(userId)
+        log.warn('a Figma sign-in failed', { userId })
+        throw e instanceof ApiError ? e : problem.failed()
+      }
+      return view(load(userId))
+    },
+
+    cancel: ({ userId }) => cancel(userId),
 
     disconnect({ userId }) {
-      if (remove(userId)) audit.record(userId, 'figma.disconnected')
-    },
-
-    begin(userId, session) {
-      const flow = flows.get(userId)
-      if (!flow || flow.used) return null
-      flow.session = session
-      return { url: flow.url, state: flow.state }
-    },
-
-    async finish(userId, session, state, query) {
-      const flow = flows.get(userId)
-      if (!flow || flow.used || flow.session !== session || !safeEqual(state, flow.state) || !safeEqual(query['state'] ?? '', flow.state)) return 'expired'
-      flow.used = true
-      try {
-        // RFC 9207: the answer must come from the server that was asked.
-        const { iss, error, code } = query
-        if (iss === undefined ? flow.server.authorization_response_iss_parameter_supported === true : iss !== flow.server.issuer) {
-          log.warn('a Figma sign-in came back from the wrong server')
-          return 'failed'
-        }
-        if (error === 'access_denied') return 'cancelled'
-        if (error || !code) return 'failed'
-        const login = await signIn(flow, code)
-        if (!login) return 'failed'
-        // Disconnected, removed or started again in the meantime.
-        if (flows.get(userId) !== flow) {
-          void revoke(login, login.tokens)
-          return 'expired'
-        }
-        save(userId, login)
-        audit.record(userId, 'figma.connected')
-        return 'connected'
-      } catch (e) {
-        log.warn('a Figma sign-in failed', { reason: reason(e) })
-        return 'failed'
-      } finally {
-        if (flows.get(userId) === flow) flows.delete(userId)
-      }
+      const had = load(userId)
+      remove(userId)
+      if (had) audit.record(userId, 'figma.disconnected')
     },
 
     isConnected: (userId) => view(load(userId)).status === 'connected',
+    isExpired: (userId) => view(load(userId)).status === 'expired',
 
     async read(userId, tool, args, signal) {
       const login = load(userId)
       if (!login) throw problem.disconnected()
       if (login.expired) throw problem.expired()
-      let result: FigmaResult | null
+      let result: FigmaResult
       try {
-        const token = await accessToken(userId, login)
-        result = await figma.call(token, tool, args, signal).catch(async (e: unknown) => {
-          if (!isRefusedLogin(e)) throw e
-          return figma.call(await accessToken(userId, login, token), tool, args, signal)
-        })
+        result = await toResult(tool, await inTurn(userId, () => ask(userId, login, tool, args, signal)), url, AbortSignal.any([signal, AbortSignal.timeout(CALL_MS)]))
       } catch (e) {
+        // Whoever disconnects in the meantime doesn't want the answer used.
+        if (logins.get(userId) !== login) throw problem.disconnected()
         if (e instanceof ApiError) throw e
-        log.warn('Figma couldn’t be read', { tool, reason: reason(e) })
-        if (isRefusedLogin(e)) {
-          expire(userId, login)
-          throw problem.expired()
-        }
-        const status = e instanceof StreamableHTTPError ? e.code : undefined
-        throw status === 429 ? problem.limit() : status === 403 ? problem.access() : problem.unreachable()
+        log.warn('Figma couldn’t be read', { userId, tool })
+        throw refusal(e instanceof Error ? e.message : '') ?? problem.unreachable()
       }
-      // Whoever disconnects in the meantime doesn't want the answer used.
       if (logins.get(userId) !== login) throw problem.disconnected()
-      if (!result) throw new ApiError('not_found', 'Figma doesn’t offer this any more.')
-      if (result.isError && LIMIT.test(result.text)) throw problem.limit()
-      if (result.isError && NO_ACCESS.test(result.text)) throw problem.access()
+      const refused = result.isError ? refusal(result.text) : null
+      if (refused) throw refused
       return result
     },
 
-    forget: (userId) => void remove(userId),
+    forget: remove,
   }
 }
