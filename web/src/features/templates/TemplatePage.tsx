@@ -138,7 +138,7 @@ function Detail({ template }: { template: TemplateDetail }) {
               </li>
             ))}
           </ul>
-          <p className={css.hint}>{latest ? 'Projects keep the version they were built with.' : 'Publish a first version to use this template in projects.'}</p>
+          <p className={css.hint}>{latest ? 'Projects keep the version they were built with.' : 'Choosing this template for a project publishes its first version.'}</p>
         </section>
       </div>
       {!manifest && older.error ? <ErrorState error={older.error} onRetry={() => void older.refetch()} /> : shown && <EditableContent manifest={shown} loading={!manifest} />}

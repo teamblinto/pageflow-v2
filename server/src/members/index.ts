@@ -92,9 +92,15 @@ function createPeople(s: Services): Services['members'] {
 }
 
 /** Only known fields, checked here because AI tools don't pass through the HTTP schema. */
-function checkedSettings(patch: Partial<WorkspaceSettings>): Partial<WorkspaceSettings> {
+function checkedSettings(s: Services, patch: Partial<WorkspaceSettings>): Partial<WorkspaceSettings> {
   const next: Partial<WorkspaceSettings> = {}
   if (patch.name !== undefined) next.name = workspaceName(patch.name)
+  if (patch.logo !== undefined) {
+    // Only an image stored here, never an address elsewhere.
+    const file = patch.logo === null ? null : s.media.find(patch.logo.replace(/^\/media\//, ''))
+    if (patch.logo !== null && (file?.url !== patch.logo || !file.mime.startsWith('image/'))) throw invalid({ logo: 'This image isn’t here any more. Upload it again.' })
+    next.logo = patch.logo
+  }
   if (patch.defaultPrompt !== undefined) {
     next.defaultPrompt = patch.defaultPrompt.trim()
     if (!next.defaultPrompt) throw invalid({ defaultPrompt: 'Enter a default prompt.' })
@@ -114,7 +120,7 @@ function createWorkspace(s: Services): Services['workspace'] {
     get: view,
     update(actor, patch) {
       assertOwner(actor)
-      const next = checkedSettings(patch)
+      const next = checkedSettings(s, patch)
       s.db.tx(() => {
         saveWorkspaceSettings(s.db, next)
         s.bus.change('workspace')

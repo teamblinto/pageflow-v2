@@ -108,7 +108,7 @@ export const rpc = {
   'members.revokeInvite': def('owner', args(id)),
 
   'workspace.get': def('member', none),
-  'workspace.update': def('owner', args(z.strictObject({ name: line(MAX.workspaceName), defaultPrompt: line(MAX.defaultPrompt), membersCanUseAi: z.boolean(), shareLinkDays: z.number().int().min(1).max(90) }).partial())),
+  'workspace.update': def('owner', args(z.strictObject({ name: line(MAX.workspaceName), logo: line(300).nullable(), defaultPrompt: line(MAX.defaultPrompt), membersCanUseAi: z.boolean(), shareLinkDays: z.number().int().min(1).max(90) }).partial())),
 
   'ai.connections': def('member', none),
   'ai.models': def('member', args(z.boolean().optional())),

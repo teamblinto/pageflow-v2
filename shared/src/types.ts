@@ -38,12 +38,15 @@ export interface Invite {
 export interface InvitePreview {
   email: string
   workspaceName: string
+  workspaceLogo: string | null
   invitedByName: string
   expiresAt: IsoDate
 }
 
 export interface Workspace {
   name: string
+  /** `/media/<name>` of an uploaded image. Anyone may load it while it is the logo. */
+  logo: string | null
   defaultPrompt: string
   membersCanUseAi: boolean
   shareLinkDays: number
@@ -149,6 +152,7 @@ export interface PublicForm {
   versionId: Id
   schema: FormSchema
   workspaceName: string
+  workspaceLogo: string | null
 }
 
 // ── Templates ─────────────────────────────────────────────────────────────

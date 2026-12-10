@@ -7,6 +7,7 @@ export type WorkspaceSettings = Omit<Workspace, 'pageHosts'>
 const KEY = 'workspace'
 const DEFAULTS: WorkspaceSettings = {
   name: 'Pageflow',
+  logo: null,
   defaultPrompt: 'Create a landing page from this client brief using the selected template.',
   membersCanUseAi: true,
   shareLinkDays: 7,

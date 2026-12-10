@@ -10,7 +10,7 @@ import { Dialog } from '@/ui/Dialog'
 import { Avatar, ErrorState, Kbd, Spinner } from '@/ui/Feedback'
 import { Menu } from '@/ui/Popover'
 import { useCommandMenu } from './CommandMenu'
-import { Logo } from './Logo'
+import { WorkspaceLogo } from './Logo'
 import css from './shell.module.css'
 
 const UserContext = createContext<User | null>(null)
@@ -55,7 +55,7 @@ function Sidebar({ as: Wrapper = 'div', onNavigate }: { as?: 'div' | 'header'; o
   return (
     <Wrapper className={css.sidebar}>
       <Link to="/" className={css.brand} onClick={onNavigate}>
-        <Logo />
+        <WorkspaceLogo src={workspace?.logo} />
         <span className="truncate">{workspace?.name ?? 'Pageflow'}</span>
       </Link>
       <nav aria-label="Main" className={css.nav}>
@@ -92,6 +92,7 @@ function Sidebar({ as: Wrapper = 'div', onNavigate }: { as?: 'div' | 'header'; o
 export function AppShell() {
   const [drawer, setDrawer] = useState(false)
   const main = useRef<HTMLElement>(null)
+  const workspace = useWorkspace().data
   const { pathname } = useLocation()
   useEffect(() => {
     void main.current?.scrollTo(0, 0)
@@ -102,7 +103,7 @@ export function AppShell() {
       <Sidebar as="header" />
       <header className={css.topbar}>
         <IconButton label="Menu" onClick={() => setDrawer(true)}><MenuIcon size={20} aria-hidden /></IconButton>
-        <Link to="/" aria-label="Home"><Logo /></Link>
+        <Link to="/" aria-label="Home"><WorkspaceLogo src={workspace?.logo} /></Link>
         <SearchButton />
       </header>
       <main id="main" ref={main} tabIndex={-1} className={css.main}>

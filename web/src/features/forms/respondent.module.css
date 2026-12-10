@@ -188,6 +188,9 @@
   padding: var(--s6) var(--s5) var(--s16);
 }
 .workspace {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
   margin-bottom: var(--s10);
   font-weight: 600;
   overflow-wrap: anywhere;

@@ -408,3 +408,61 @@ describe('housekeeping', () => {
     expect(stored().sort()).toEqual([files[1]!, files[3]!, 'notes.txt', name].sort())
   })
 })
+
+describe('the workspace logo', () => {
+  const status = async (url: string, as: Actor | null = null) => (await request(t, APP + url, { as })).status
+  const uploaded = async (color: string) => ((await (await post('/api/upload/media', await picture(color).png().toBuffer(), { as: t.owner })).json()) as { url: string }).url
+
+  it('is the only file visitors can load, and only while it is the logo', async () => {
+    const [red, blue, other] = [await uploaded('red'), await uploaded('blue'), await uploaded('green')]
+    expect(await status(red)).toBe(401)
+    expect(await call(t, t.owner, 'workspace.update', { logo: red })).toMatchObject({ logo: red })
+    expect(await call(t, t.member, 'workspace.get')).toMatchObject({ logo: red })
+    expect([await status(red), await status(blue), await status(other), await status(`/media/${'0'.repeat(64)}.png`)]).toEqual([200, 401, 401, 401])
+    // Another name leaves it as it is.
+    expect(await call(t, t.owner, 'workspace.update', { name: 'Acme' })).toMatchObject({ logo: red })
+    await call(t, t.owner, 'workspace.update', { logo: blue })
+    expect([await status(red), await status(blue)]).toEqual([401, 200])
+    await call(t, t.owner, 'workspace.update', { logo: null })
+    expect([await status(red), await status(blue), await status(blue, t.member)]).toEqual([401, 401, 200])
+  })
+
+  it('is shown on public forms and invites', async () => {
+    const logo = await uploaded('red')
+    await call(t, t.owner, 'workspace.update', { logo })
+    expect(await call(t, null, 'publicForms.get', (await openForm()).publicId)).toMatchObject({ workspaceLogo: logo })
+    const { url } = await call(t, t.owner, 'members.invite', 'new@pageflow.test')
+    expect(await call(t, null, 'auth.getInvite', url.split('/').at(-1)!)).toMatchObject({ workspaceLogo: logo })
+  })
+
+  it('is changed only by the owner', async () => {
+    const logo = await uploaded('red')
+    await call(t, t.owner, 'workspace.update', { logo })
+    for (const next of [null, await uploaded('blue')]) {
+      await expect(call(t, t.member, 'workspace.update', { logo: next })).rejects.toEqual(refused('forbidden'))
+      await expect(call(t, null, 'workspace.update', { logo: next })).rejects.toEqual(refused('unauthenticated'))
+    }
+    expect(await call(t, t.member, 'workspace.get')).toMatchObject({ logo })
+  })
+
+  it('has to be an image that is stored in this workspace', async () => {
+    const elsewhere = setup()
+    const foreign = await elsewhere.media.save({ data: await picture('pink').png().toBuffer(), source: 'member', userId: null, pdf: false })
+    await elsewhere.cleanup()
+    const pdf = await save(PDF, { pdf: true })
+    const { name } = await save(await picture('red').png().toBuffer())
+    for (const logo of [foreign.url, pdf.url, name, `https://evil.test/media/${name}`, `/media//media/${name}`, `/media/../media/${name}`, 'data:image/png;base64,AA==', ''])
+      await expect(call(t, t.owner, 'workspace.update', { logo }), logo).rejects.toMatchObject({ code: 'invalid', fields: { logo: expect.any(String) as string } })
+    expect(await call(t, t.owner, 'workspace.get')).toMatchObject({ logo: null })
+  })
+
+  it('is kept while it is used, and cleaned up after it was replaced', async () => {
+    const [before, now] = [await uploaded('red'), await uploaded('blue')]
+    await call(t, t.owner, 'workspace.update', { logo: before })
+    t.db.run('UPDATE media SET created_at = ?', isoIn(-8 * DAYS))
+    expect(cleanMedia(t)).toEqual([now.slice('/media/'.length)])
+    expect(await status(before)).toBe(200)
+    await call(t, t.owner, 'workspace.update', { logo: null })
+    expect(cleanMedia(t)).toEqual([before.slice('/media/'.length)])
+  })
+})

@@ -85,7 +85,7 @@ export function createSeed(now = Date.now()): Db {
     ],
     setupTokens: ['owner-setup'],
     resets: [{ token: 'reset-maya', email: 'maya@fieldnote.example', expiresAt: ahead(365 * DAY) }],
-    workspace: { name: 'Fieldnote Studio', defaultPrompt: DEFAULT_PROMPT, membersCanUseAi: true, shareLinkDays: 7, pageHosts: PAGE_HOSTS },
+    workspace: { name: 'Fieldnote Studio', logo: null, defaultPrompt: DEFAULT_PROMPT, membersCanUseAi: true, shareLinkDays: 7, pageHosts: PAGE_HOSTS },
     connections: [
       { provider: 'claude', name: 'Claude', status: 'connected', account: 'maya@fieldnote.example', plan: 'Claude Max', connectedAt: at(30 * DAY), resetsAt: null },
       { provider: 'codex', name: 'Codex', status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null },

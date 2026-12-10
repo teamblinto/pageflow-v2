@@ -69,7 +69,7 @@ export function PagePreview({ source, title, reveal = null, toTop = 0, onLink, c
 }
 
 /** A still, scaled-down desktop view of the page. Decorative: pair it with a name. */
-export function PageThumbnail({ source, className }: { source: PreviewSource; className?: string }) {
+export function PageThumbnail({ source, className }: { source: PreviewSource; className?: string | undefined }) {
   const ref = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   useLayoutEffect(() => {

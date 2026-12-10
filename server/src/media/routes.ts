@@ -5,6 +5,7 @@ import { addUpload, formForUpload } from '../forms/uploads'
 import type { AppEnv } from '../http/context'
 import { notFound } from '../http/errors'
 import { LIMITS, network } from '../http/security'
+import { workspaceSettings } from '../members/settings'
 import type { Services } from '../services'
 import { HOUR } from '../util'
 import { fileTooLarge, MAX_FILE } from './store'
@@ -66,9 +67,9 @@ export function mediaRoutes(s: Services): Hono<AppEnv> {
       async (c) => c.json(await addUpload(s, c.req.param('publicId'), { ...(await readUpload(c)), ip: c.get('rc').ip })),
     )
     .get('/media/:name', async (c) => {
-      // Throws when nobody is signed in: clients' files are only for the team.
-      void c.get('rc').actor
       const file = s.media.find(c.req.param('name'))
+      // Throws when nobody is signed in: clients' files are only for the team. Invites and public forms show the logo.
+      if (!file || file.url !== workspaceSettings(s.db).logo) void c.get('rc').actor
       if (!file) throw notFound('file')
       const etag = `"${file.name}"`
       const headers = {

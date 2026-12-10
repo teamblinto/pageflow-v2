@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Logo } from '@/app/Logo'
+import { WorkspaceLogo } from '@/app/Logo'
 import { useTitle } from '@/lib/useTitle'
 import { Skeleton } from '@/ui/Feedback'
 import css from './auth.module.css'
@@ -10,17 +10,19 @@ interface AuthLayoutProps {
   text?: ReactNode
   /** Quiet lines under the form. */
   foot?: ReactNode
+  /** Of the workspace someone is invited to. */
+  logo?: string | null
   children?: ReactNode
 }
 /** Every screen before sign-in. A new title takes focus, so each step is announced. */
-export function AuthLayout({ title, text, foot, children }: AuthLayoutProps) {
+export function AuthLayout({ title, text, foot, logo, children }: AuthLayoutProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   useTitle(title)
   useEffect(() => heading.current?.focus(), [title])
   return (
     <main className={css.screen}>
       <div className={css.column}>
-        <Logo size={32} />
+        <WorkspaceLogo src={logo} size={32} />
         <header className={css.head}>
           {title ? (
             <h1 ref={heading} tabIndex={-1}>
