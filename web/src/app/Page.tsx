@@ -49,7 +49,10 @@ export function TabNav({ label, items }: { label: string; items: { label: ReactN
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   // On a phone the tabs scroll, and the current one may be out of sight.
-  useEffect(() => nav.current?.querySelector('[data-status="active"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [pathname])
+  useEffect(() => {
+    // Browsers may answer with a promise. Returned from here, React would call it as a cleanup.
+    void nav.current?.querySelector('[data-status="active"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [pathname])
   return (
     <nav ref={nav} aria-label={label} className={css.tabs}>
       {items.map((item, i) => (
