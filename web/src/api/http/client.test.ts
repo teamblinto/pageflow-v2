@@ -264,7 +264,7 @@ describe('live threads', () => {
     expect(second).not.toBe(first)
     second.open()
     expect(second.sent).toEqual(['{"t":"watch","threadId":"t1"}'])
-    expect(new Set(topics())).toEqual(new Set(['session', 'members', 'workspace', 'ai', 'figma', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']))
+    expect(new Set(topics())).toEqual(new Set(['session', 'members', 'workspace', 'roadmap', 'ai', 'figma', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']))
     // Written while the connection was down.
     second.say({ t: 'thread', thread: thread(message('a', 'one'), message('b', 'two'), message('c', 'thr')) })
     second.say({ t: 'live', threadId: 't1', message: message('c', 'three'), run })

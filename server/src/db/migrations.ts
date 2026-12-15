@@ -335,4 +335,91 @@ ALTER TABLE runs ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 UPDATE runs SET provider = CASE WHEN model_id LIKE 'codex%' THEN 'codex' ELSE 'claude' END;
 `,
   },
+  {
+    version: 4,
+    name: 'roadmap',
+    sql: `
+CREATE TABLE roadmap_phases (
+  id TEXT PRIMARY KEY,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL
+) STRICT;
+CREATE TABLE roadmap_items (
+  id TEXT PRIMARY KEY,
+  phase_id TEXT NOT NULL REFERENCES roadmap_phases (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started', 'design_preview', 'in_progress', 'in_review', 'complete')),
+  -- A day without a time zone. Null: to be confirmed.
+  planned_date TEXT
+) STRICT;
+CREATE INDEX roadmap_items_phase ON roadmap_items (phase_id, position);
+CREATE TABLE roadmap_steps (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES roadmap_items (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
+) STRICT;
+CREATE INDEX roadmap_steps_item ON roadmap_steps (item_id, position);
+
+-- Where the roadmap starts. From here on the owner edits it in the app.
+INSERT INTO roadmap_phases (id, position, title) VALUES
+  ('rph_1', 0, 'Phase 1: Redesign, role management and export'),
+  ('rph_2', 1, 'Phase 2: AI workflows and WordPress'),
+  ('rph_3', 2, 'Phase 3: More integrations');
+INSERT INTO roadmap_items (id, phase_id, position, title, description) VALUES
+  ('rit_1', 'rph_1', 0, 'App redesign', 'Based on our current app, we will first redesign it. Once the new design is ready, we will develop it, along with the other features in this phase.'),
+  ('rit_2', 'rph_1', 1, 'Role management', 'Each person on the team will have a role: Owner, Editor or Viewer. The role decides what they can see and change. You can choose a role when you invite someone and change it later.'),
+  ('rit_3', 'rph_1', 2, 'Project management', 'Every project can have a client name, a due date and a person responsible for it. You can quickly find your own projects, all projects for one client, or anything overdue. Finished projects can be archived to keep the dashboard tidy.'),
+  ('rit_4', 'rph_1', 3, 'Form emails', 'Your team will get an email when someone fills in a form. You can also choose to send that person a confirmation email.'),
+  ('rit_5', 'rph_1', 4, 'HTML export', 'You can download a published page with all its files and images, ready to use on another website host.'),
+  ('rit_6', 'rph_2', 0, 'AI-powered workflows', 'When a client fills in a form, Pageflow can create the project and build the page for you, using a template you choose. The person responsible gets an email when the page is ready to review. You can limit how many pages are built each day, and if a build fails, you will see it and can try again.'),
+  ('rit_7', 'rph_2', 1, 'WordPress integration', 'You can connect your WordPress site and send pages to it as drafts. If you change a page later, you can send it again to update the same WordPress page. Pageflow will show whether it worked and explain any problem.'),
+  ('rit_8', 'rph_3', 0, 'Shopify', 'We will connect Pageflow with Shopify.'),
+  ('rit_9', 'rph_3', 1, 'Unbounce', 'We will connect Pageflow with Unbounce.'),
+  ('rit_10', 'rph_3', 2, 'Webflow', 'We will connect Pageflow with Webflow.'),
+  ('rit_11', 'rph_3', 3, 'HubSpot', 'We will connect Pageflow with HubSpot.'),
+  ('rit_12', 'rph_3', 4, 'GoHighLevel', 'We will connect Pageflow with GoHighLevel.');
+INSERT INTO roadmap_steps (id, item_id, position, title) VALUES
+  ('rst_1_1', 'rit_1', 0, 'Design the new app'),
+  ('rst_1_2', 'rit_1', 1, 'Approve the new design'),
+  ('rst_1_3', 'rit_1', 2, 'Develop the new design'),
+  ('rst_2_1', 'rit_2', 0, 'Add the Owner, Editor and Viewer roles'),
+  ('rst_2_2', 'rit_2', 1, 'Limit what each role can see and change'),
+  ('rst_2_3', 'rit_2', 2, 'Choose a role when inviting someone, and change it later'),
+  ('rst_3_1', 'rit_3', 0, 'Add a client name, due date and person responsible'),
+  ('rst_3_2', 'rit_3', 1, 'Find your own projects, one client’s projects and overdue ones'),
+  ('rst_3_3', 'rit_3', 2, 'Archive finished projects'),
+  ('rst_4_1', 'rit_4', 0, 'Email the team when someone fills in a form'),
+  ('rst_4_2', 'rit_4', 1, 'Send an optional confirmation email'),
+  ('rst_5_1', 'rit_5', 0, 'Download a published page with its files and images'),
+  ('rst_5_2', 'rit_5', 1, 'Check that it works on another website host'),
+  ('rst_6_1', 'rit_6', 0, 'Create the project and build the page from a form response'),
+  ('rst_6_2', 'rit_6', 1, 'Choose the template to use'),
+  ('rst_6_3', 'rit_6', 2, 'Email the person responsible when the page is ready'),
+  ('rst_6_4', 'rit_6', 3, 'Limit how many pages are built each day'),
+  ('rst_6_5', 'rit_6', 4, 'Show failed builds and try them again'),
+  ('rst_7_1', 'rit_7', 0, 'Connect a WordPress site'),
+  ('rst_7_2', 'rit_7', 1, 'Send pages as drafts'),
+  ('rst_7_3', 'rit_7', 2, 'Update the same WordPress page after a change'),
+  ('rst_7_4', 'rit_7', 3, 'Show whether it worked and explain any problem'),
+  ('rst_8_1', 'rit_8', 0, 'Agree what the connection should do'),
+  ('rst_8_2', 'rit_8', 1, 'Build the connection'),
+  ('rst_8_3', 'rit_8', 2, 'Test and release it'),
+  ('rst_9_1', 'rit_9', 0, 'Agree what the connection should do'),
+  ('rst_9_2', 'rit_9', 1, 'Build the connection'),
+  ('rst_9_3', 'rit_9', 2, 'Test and release it'),
+  ('rst_10_1', 'rit_10', 0, 'Agree what the connection should do'),
+  ('rst_10_2', 'rit_10', 1, 'Build the connection'),
+  ('rst_10_3', 'rit_10', 2, 'Test and release it'),
+  ('rst_11_1', 'rit_11', 0, 'Agree what the connection should do'),
+  ('rst_11_2', 'rit_11', 1, 'Build the connection'),
+  ('rst_11_3', 'rit_11', 2, 'Test and release it'),
+  ('rst_12_1', 'rit_12', 0, 'Agree what the connection should do'),
+  ('rst_12_2', 'rit_12', 1, 'Build the connection'),
+  ('rst_12_3', 'rit_12', 2, 'Test and release it');
+`,
+  },
 ]

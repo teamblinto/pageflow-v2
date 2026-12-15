@@ -23,6 +23,7 @@ export const keys = {
   members: ['members', 'list'],
   invites: ['members', 'invites'],
   workspace: ['workspace'],
+  roadmap: ['roadmap'],
   connections: ['ai', 'connections'],
   models: ['ai', 'models'],
   limits: ['ai', 'limits'],
@@ -97,6 +98,7 @@ export const useSignInMethods = () => useQuery({ queryKey: ['public', 'methods']
 export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => api.members.list() })
 export const useInvites = () => useQuery({ queryKey: keys.invites, queryFn: () => api.members.invites() })
 export const useWorkspace = () => useQuery({ queryKey: keys.workspace, queryFn: () => api.workspace.get() })
+export const useRoadmap = () => useQuery({ queryKey: keys.roadmap, queryFn: () => api.roadmap.get() })
 export const useConnections = () => useQuery({ queryKey: keys.connections, queryFn: () => api.ai.connections() })
 export const useModels = () => useQuery({ queryKey: keys.models, queryFn: () => api.ai.models() })
 /** The server asks the providers at most every few minutes, so asking it more often brings nothing. */

@@ -54,6 +54,37 @@ export interface Workspace {
   readonly pageHosts: Record<Visibility, string>
 }
 
+// ── Roadmap ───────────────────────────────────────────────────────────────
+
+/** In the order work moves through them. */
+export const ROADMAP_STATUSES = ['not_started', 'design_preview', 'in_progress', 'in_review', 'complete'] as const
+export type RoadmapStatus = (typeof ROADMAP_STATUSES)[number]
+
+export interface RoadmapStep {
+  id: Id
+  title: string
+  done: boolean
+}
+export interface RoadmapItem {
+  id: Id
+  title: string
+  description: string
+  status: RoadmapStatus
+  /** A day such as `2027-01-31`, without a time zone. Null until it is confirmed. */
+  plannedDate: string | null
+  steps: RoadmapStep[]
+}
+export interface RoadmapPhase {
+  id: Id
+  title: string
+  items: RoadmapItem[]
+}
+export interface RoadmapItemInput extends Pick<RoadmapItem, 'title' | 'description' | 'status' | 'plannedDate'> {
+  phaseId: Id
+  /** All steps in order. One with a known id keeps whether it is done; null adds a new one. */
+  steps: { id: Id | null; title: string }[]
+}
+
 // ── Forms ─────────────────────────────────────────────────────────────────
 
 export type FieldType =
@@ -664,6 +695,7 @@ export type Topic =
   | 'session'
   | 'members'
   | 'workspace'
+  | 'roadmap'
   | 'ai'
   | 'figma'
   | 'forms'
