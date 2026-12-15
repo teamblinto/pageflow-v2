@@ -2,6 +2,7 @@ import { answersToBrief, checkPage, readTemplate, type Answers, type FormSchema,
 import { PAGE_HOSTS } from './services'
 import { SCHEMA, type Db, type FormRow, type SubmissionRow, type TemplateRow } from './db'
 import { composeAll } from './compose'
+import { seedRoadmap } from './roadmap'
 import { brandForm, briefAnswers, briefForm, DEFAULT_PROMPT, eventAnswers, eventForm, testimonialForm } from './seedData'
 import { sampleTemplates } from './templates'
 
@@ -86,6 +87,7 @@ export function createSeed(now = Date.now()): Db {
     setupTokens: ['owner-setup'],
     resets: [{ token: 'reset-maya', email: 'maya@fieldnote.example', expiresAt: ahead(365 * DAY) }],
     workspace: { name: 'Fieldnote Studio', logo: null, defaultPrompt: DEFAULT_PROMPT, membersCanUseAi: true, shareLinkDays: 7, pageHosts: PAGE_HOSTS },
+    roadmap: seedRoadmap(),
     connections: [
       { provider: 'claude', name: 'Claude', status: 'connected', account: 'maya@fieldnote.example', plan: 'Claude Max', connectedAt: at(30 * DAY), resetsAt: null },
       { provider: 'codex', name: 'Codex', status: 'disconnected', account: null, plan: null, connectedAt: null, resetsAt: null },

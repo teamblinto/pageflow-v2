@@ -180,6 +180,7 @@ export function createHttpClient(): ApiClient {
     }),
     members: group('members', {}),
     workspace: group('workspace', {}),
+    roadmap: group('roadmap', {}),
     ai: group('ai', {
       async startCodexSignIn() {
         // Or a late cancel would end the new one.

@@ -14,6 +14,7 @@ import type {
   ProjectRevision,
   ProjectStatus,
   Publication,
+  RoadmapPhase,
   Run,
   SetupStep,
   ShareLink,
@@ -112,6 +113,7 @@ export interface Db {
   setupTokens: string[]
   resets: { token: string; email: string; expiresAt: string }[]
   workspace: Workspace
+  roadmap: RoadmapPhase[]
   connections: AiConnection[]
   /** By member. Missing until someone connects. */
   figma?: Record<Id, FigmaConnection>
@@ -131,4 +133,4 @@ export interface Db {
 }
 
 /** Bump to discard stored mock data after a shape change. */
-export const SCHEMA = 5
+export const SCHEMA = 6

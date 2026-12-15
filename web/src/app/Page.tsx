@@ -1,6 +1,6 @@
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { Link, useLocation, type LinkProps } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { cx } from '@/lib/cx'
 import { useTitle } from '@/lib/useTitle'
 import css from './shell.module.css'
@@ -46,8 +46,12 @@ export function Page({ title, heading, description, actions, back, tabs, width =
 
 /** Section links under a page title. */
 export function TabNav({ label, items }: { label: string; items: { label: ReactNode; link: LinkProps; exact?: boolean }[] }) {
+  const nav = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  // On a phone the tabs scroll, and the current one may be out of sight.
+  useEffect(() => nav.current?.querySelector('[data-status="active"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [pathname])
   return (
-    <nav aria-label={label} className={css.tabs}>
+    <nav ref={nav} aria-label={label} className={css.tabs}>
       {items.map((item, i) => (
         <Link key={i} {...item.link} activeOptions={{ exact: item.exact ?? true, includeSearch: false }}>
           {item.label}
