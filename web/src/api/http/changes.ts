@@ -14,6 +14,15 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'members.resendInvite': ['members'],
   'members.revokeInvite': ['members'],
   'workspace.update': ['workspace', 'ai'],
+  'roadmap.addPhase': ['roadmap'],
+  'roadmap.renamePhase': ['roadmap'],
+  'roadmap.movePhase': ['roadmap'],
+  'roadmap.removePhase': ['roadmap'],
+  'roadmap.addItem': ['roadmap'],
+  'roadmap.updateItem': ['roadmap'],
+  'roadmap.moveItem': ['roadmap'],
+  'roadmap.removeItem': ['roadmap'],
+  'roadmap.setStepDone': ['roadmap'],
 
   'ai.completeClaudeSignIn': ['ai'],
   'ai.saveClaudeToken': ['ai'],
@@ -67,4 +76,4 @@ export const CHANGES: { [M in RpcMethod]?: readonly Topic[] } = {
   'trash.purge': ['trash', 'projects', 'forms', 'templates', 'submissions'],
 }
 
-export const TOPICS: readonly Topic[] = ['session', 'members', 'workspace', 'ai', 'figma', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']
+export const TOPICS: readonly Topic[] = ['session', 'members', 'workspace', 'roadmap', 'ai', 'figma', 'forms', 'submissions', 'templates', 'projects', 'publishing', 'threads', 'trash']

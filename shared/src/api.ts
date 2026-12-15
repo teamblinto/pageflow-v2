@@ -29,6 +29,8 @@ import type {
   ProviderId,
   PublicForm,
   PublishInput,
+  RoadmapItemInput,
+  RoadmapPhase,
   SearchResult,
   ShareLink,
   Submission,
@@ -85,6 +87,24 @@ export interface ApiClient {
   workspace: {
     get: () => Promise<Workspace>
     update: (patch: Partial<Omit<Workspace, 'pageHosts'>>) => Promise<Workspace>
+  }
+  /** What is planned for Pageflow. Everyone reads it; only the owner changes it. Every change returns the new roadmap. */
+  roadmap: {
+    get: () => Promise<RoadmapPhase[]>
+    addPhase: (title: string) => Promise<RoadmapPhase[]>
+    renamePhase: (id: Id, title: string) => Promise<RoadmapPhase[]>
+    /** `to` is the new place, counted from 0. */
+    movePhase: (id: Id, to: number) => Promise<RoadmapPhase[]>
+    /** Permanent, with everything in it. */
+    removePhase: (id: Id) => Promise<RoadmapPhase[]>
+    addItem: (input: RoadmapItemInput) => Promise<RoadmapPhase[]>
+    /** An item that changes phase goes to the end of the new one. */
+    updateItem: (id: Id, patch: Partial<RoadmapItemInput>) => Promise<RoadmapPhase[]>
+    /** Within its phase. */
+    moveItem: (id: Id, to: number) => Promise<RoadmapPhase[]>
+    /** Permanent. */
+    removeItem: (id: Id) => Promise<RoadmapPhase[]>
+    setStepDone: (id: Id, done: boolean) => Promise<RoadmapPhase[]>
   }
   ai: {
     connections: () => Promise<AiConnection[]>

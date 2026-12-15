@@ -42,6 +42,7 @@ One team on one server doesn't need Postgres, Redis, a broker, object storage or
 | `templates` | Import, validation, immutable versions, slot manifest | New |
 | `projects` | Wizard draft, brief, content, revisions. Only writer of project content. | Pattern of `DocumentService` |
 | `page` (in `shared/`) | `render(template, content)` and conformance check | New; same one-renderer idea |
+| `roadmap` | Phases, items and steps of what is planned for Pageflow | New |
 | `media` | Upload checks, image re-encoding, storage | Port |
 | `ai` | Queue, adapters, model catalog, tool registry, mode profiles | Port and adapt |
 | `figma` | Each member's own Figma account, through Claude Code | New |
@@ -68,6 +69,7 @@ HTTP routes and AI tools call the **same services**, so validation and permissio
 | `threads` | `kind`: `build` (one per project) or `chat` |
 | `thread_refs` | assets created or @-referenced in a thread |
 | `runs` → `run_events`; `messages` | status, provider, model, effort, speed, usage, author; events are ordered for replay |
+| `roadmap_phases` → `roadmap_items` → `roadmap_steps` | title, order; items have a status and a planned day; progress is counted from the steps, never stored |
 | `media` | SHA-256 id, type, provenance |
 | `audit_log` | membership changes, deletions, confirmations, publishing and visibility changes |
 
@@ -202,7 +204,7 @@ draft ──► form + response ──► template ──► review ──confir
 - **Invitation only.** The owner is created with a one-time CLI setup link. Members join through single-use, email-bound invites that expire in 7 days and can be revoked. bitz's reusable workspace invite link is dropped.
 - **Sign-in.** Google or email and password (scrypt), ported from bitz. Pageflow adds emailed password reset, which bitz lacks. Passkeys can follow.
 - **Sessions.** Random tokens stored as hashes, in a `__Host-` HttpOnly cookie. Removing a member ends their sessions, sockets and active runs immediately.
-- **Roles.** Members share all forms, submissions, templates, projects and build threads. Only the owner manages members, AI sign-in and settings, and permanent purges. AI sign-in and sign-out require recent re-authentication.
+- **Roles.** Members share all forms, submissions, templates, projects and build threads. Everyone reads the roadmap. Only the owner manages members, the roadmap, AI sign-in and settings, and permanent purges. AI sign-in and sign-out require recent re-authentication.
 - **Public surface.** Only sign-in, invite acceptance, `/f/:publicId` on the app host (view and submit), public pages, valid share links, signed previews and `/healthz` work without a session.
 
 ## 8. Security, reliability, deployment

@@ -24,6 +24,7 @@ import { createPreview } from './preview'
 import { createProjects } from './projects'
 import { createPublishing } from './publishing'
 import { createRenderer } from './renderer'
+import { createRoadmap } from './roadmap'
 import { loadSigner, type Signer } from './sign'
 import { createTemplates } from './templates'
 
@@ -170,6 +171,7 @@ export interface Services extends Core {
   }
   members: Api<'members'>
   workspace: Api<'workspace'>
+  roadmap: Api<'roadmap'>
   mailer: Mailer
   figma: Figma
   forms: Api<'forms'> & Library
@@ -216,7 +218,7 @@ export function createServices(core: Core, replace: Partial<Services> = {}): Ser
     s,
     { mailer: createMailer(s), renderer: createRenderer(s), media: createMedia(s) },
     { auth: createAuth(s), ...createMembers(s) },
-    { figma: createFigma(s) },
+    { figma: createFigma(s), roadmap: createRoadmap(s) },
     createForms(s),
     { templates: createTemplates(s), projects: createProjects(s), ...createLibrary(s) },
     { previews: createPreview(s), publishing: createPublishing(s) },

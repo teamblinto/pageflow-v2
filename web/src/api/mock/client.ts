@@ -22,6 +22,7 @@ import {
 import { addUserMessage, assertAiAvailable, buildModel, connections, decide, limits, liveThread, models, queueRun, startBuild, startChat, startRefine, stopRun, sweep, watchThread } from './ai'
 import type { Db, InviteRow, UserRow } from './db'
 import { network, pace } from './dev'
+import { mockRoadmap } from './roadmap'
 import {
   addShareLink,
   applyLink,
@@ -351,6 +352,16 @@ export const mockClient: ApiClient = {
         return db.workspace
       }, ev('workspace'), ev('ai')),
   },
+
+  roadmap: mockRoadmap(
+    () => query((db) => db.roadmap),
+    (fn) =>
+      mutate((db) => {
+        owner(db)
+        fn(db.roadmap)
+        return db.roadmap
+      }, ev('roadmap')),
+  ),
 
   ai: {
     connections: () => query(connections),

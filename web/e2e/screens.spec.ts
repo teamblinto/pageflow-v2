@@ -53,6 +53,9 @@ const screens: Screen[] = [
   { name: 'settings-members', path: '/settings/members', ready: (p) => p.getByText('Priya').first() },
   { name: 'settings-ai', path: '/settings/ai', ready: (p) => p.getByText('Codex').first() },
   { name: 'settings-workspace', path: '/settings/workspace', ready: (p) => p.getByLabel(/name/i).first() },
+  { name: 'settings-roadmap', path: '/settings/roadmap', ready: (p) => p.getByText('Approve the new design'), open: async (p) => p.getByRole('button', { name: 'App redesign', exact: true }).click() },
+  { name: 'settings-roadmap-board', path: '/settings/roadmap?view=board', ready: heading('In review') },
+  { name: 'settings-roadmap-item', path: '/settings/roadmap', ready: (p) => p.getByRole('dialog', { name: 'Edit item' }), open: async (p) => { await p.getByRole('button', { name: 'Options for Role management' }).click(); await p.getByRole('menuitem', { name: 'Edit' }).click() } },
   { name: 'command-menu', path: '/', ready: (p) => p.getByRole('option', { name: /Harbour/ }), open: async (p) => { await p.getByText('Harbour & Oak').first().waitFor(); await p.keyboard.press('Control+k') } },
   { name: 'not-found', path: '/nothing/here', ready: heading(/nothing/i) },
 ]

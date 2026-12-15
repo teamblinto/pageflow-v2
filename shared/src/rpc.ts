@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { ApiClient } from './api'
 import { MAX } from './limits'
-import type { AiConnection } from './types'
+import { ROADMAP_STATUSES, type AiConnection } from './types'
 
 /**
  * The HTTP contract: `POST /api/rpc/<group.method>` with the arguments as a JSON array.
@@ -83,6 +83,15 @@ const refs = z.array(ref).max(20)
 const trashKind = z.enum(['project', 'form', 'template'])
 const choice = { modelId: line(100), effort: line(30).optional(), fast: z.boolean().optional() }
 const text = line(MAX.message)
+const roadmapItem = z.strictObject({
+  phaseId: id,
+  title: line(MAX.roadmapTitle),
+  description: line(MAX.roadmapDescription),
+  status: z.enum(ROADMAP_STATUSES),
+  plannedDate: z.iso.date().nullable(),
+  steps: z.array(z.strictObject({ id: id.nullable(), title: line(MAX.roadmapStep) })).max(MAX.roadmapSteps),
+})
+const place = z.number().int().min(0)
 
 export const rpc = {
   'auth.me': def('public', none),
@@ -109,6 +118,17 @@ export const rpc = {
 
   'workspace.get': def('member', none),
   'workspace.update': def('owner', args(z.strictObject({ name: line(MAX.workspaceName), logo: line(300).nullable(), defaultPrompt: line(MAX.defaultPrompt), membersCanUseAi: z.boolean(), shareLinkDays: z.number().int().min(1).max(90) }).partial())),
+
+  'roadmap.get': def('member', none),
+  'roadmap.addPhase': def('owner', args(line(MAX.roadmapTitle))),
+  'roadmap.renamePhase': def('owner', args(id, line(MAX.roadmapTitle))),
+  'roadmap.movePhase': def('owner', args(id, place)),
+  'roadmap.removePhase': def('owner', args(id)),
+  'roadmap.addItem': def('owner', args(roadmapItem)),
+  'roadmap.updateItem': def('owner', args(id, roadmapItem.partial())),
+  'roadmap.moveItem': def('owner', args(id, place)),
+  'roadmap.removeItem': def('owner', args(id)),
+  'roadmap.setStepDone': def('owner', args(id, z.boolean())),
 
   'ai.connections': def('member', none),
   'ai.models': def('member', args(z.boolean().optional())),

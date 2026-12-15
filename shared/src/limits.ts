@@ -34,4 +34,8 @@ export const MAX = {
   chatTitle: 200,
   message: 20_000,
   search: 200,
+  roadmapTitle: 120,
+  roadmapDescription: 2000,
+  roadmapStep: 200,
+  roadmapSteps: 50,
 } as const

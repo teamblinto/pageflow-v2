@@ -17,6 +17,8 @@ export function formatDate(iso: string): string {
   const sameYear = date.getFullYear() === new Date().getFullYear()
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
 }
+/** A day such as `2027-01-31`. It has no time zone, so it must not shift with the reader's. */
+export const formatDay = (day: string) => new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 

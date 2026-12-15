@@ -111,6 +111,14 @@ const profile = createRoute({ getParentRoute: () => settings, path: '/profile', 
 const connections = createRoute({ getParentRoute: () => settings, path: '/connections', component: screen(() => import('./features/settings/ConnectionsPage')) })
 const members = createRoute({ getParentRoute: () => settings, path: '/members', component: screen(() => import('./features/settings/MembersPage')) })
 const ai = createRoute({ getParentRoute: () => settings, path: '/ai', component: screen(() => import('./features/settings/AiPage')) })
+const Roadmap = screen(() => import('./features/settings/roadmap/RoadmapPage'))
+const roadmap = createRoute({
+  getParentRoute: () => settings,
+  path: '/roadmap',
+  /** The list is the default, so it isn't in the address. */
+  validateSearch: (s: Record<string, unknown>): { view?: 'board' } => (s['view'] === 'board' ? { view: 'board' } : {}),
+  component: () => <Roadmap view={roadmap.useSearch().view ?? 'list'} />,
+})
 const workspace = createRoute({ getParentRoute: () => settings, path: '/workspace', component: screen(() => import('./features/settings/WorkspacePage')) })
 
 export const router = createRouter({
@@ -125,7 +133,7 @@ export const router = createRouter({
       setup,
       builder,
       templateEditor,
-      shell.addChildren([home, forms, formEditor, responses, response, templates, template, chat, chatThread, settings.addChildren([settingsIndex, profile, connections, members, ai, workspace])]),
+      shell.addChildren([home, forms, formEditor, responses, response, templates, template, chat, chatThread, settings.addChildren([settingsIndex, profile, connections, members, ai, workspace, roadmap])]),
     ]),
   ]),
   // Only what a route has checked reaches its screen. Otherwise a value that `validateSearch` drops comes back unchecked.
